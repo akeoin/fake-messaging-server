@@ -1,8 +1,16 @@
 {
   "name": "tingg",
   "version": "0.1.0",
-  "description": "Tingg — local fake SMS / email / WhatsApp receivers + live inbox",
-  "private": true,
+  "description": "Tingg — fake SMS / email / WhatsApp receivers with a live TOTP-protected inbox",
+  "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/akeoin/fake-messaging-server.git"
+  },
+  "bugs": {
+    "url": "https://github.com/akeoin/fake-messaging-server/issues"
+  },
+  "homepage": "https://github.com/akeoin/fake-messaging-server#readme",
   "main": "app.js",
   "scripts": {
     "start": "node app.js",

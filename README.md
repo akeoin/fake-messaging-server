@@ -1,149 +1,167 @@
-# Tingg (fake-messaging-server)
+# Tingg
 
-Local / staging **fake SMS · email · WhatsApp** receivers with a live **inbox UI**, protected by **shared TOTP** (Authenticator) + cookie JWTs.
+**Fake SMS, email, and WhatsApp receivers** for local development and staging — with a live inbox UI.
 
-One process (or one Docker image) listens on:
+Point your message service at Tingg instead of real providers. Messages land in a shared inbox protected by **TOTP** (Authenticator app) and cookie JWTs.
 
-| Channel  | Port   | Protocol / path |
-|----------|--------|-----------------|
-| SMS      | `2775` | SMPP |
-| Email    | `2525` | SMTP |
-| WhatsApp | `9090` | `POST /whatsapp/send` |
-| API      | `9090` | Auth, messages, SSE |
-| UI       | `9090` | Built SPA (Docker) — or Vite `:5173` in local dev |
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 
 ---
 
-## Quick start (local, without Docker)
+## Ports
+
+One process (or one Docker image) opens all of these:
+
+| Port | Service | Notes |
+|------|---------|--------|
+| `2775` | **SMPP** | SMS |
+| `2525` | **SMTP** | Email (auth optional, no STARTTLS) |
+| `9090` | **HTTP** | Inbox UI · REST API · WhatsApp catcher · SSE |
+
+Local UI hot-reload uses Vite on `5173` (proxies API → `9090`). In Docker, the UI is served from `9090`.
+
+---
+
+## Requirements
+
+- Node.js **18+**
+- Docker (optional, recommended for deploy)
+
+---
+
+## Quick start
+
+### Local
 
 ```bash
+git clone https://github.com/akeoin/fake-messaging-server.git
+cd fake-messaging-server
+
 cp .env.example .env
-# edit JWT_SECRET + LOGIN_SECRET
+# Set JWT_SECRET and LOGIN_SECRET (see Auth below)
+
 npm install
-npm run qr          # print otpauth URL + QR — scan with Authenticator
-npm start           # SMPP + SMTP + HTTP API on 2775 / 2525 / 9090
-npm run build:ui    # optional: serve UI from :9090
-# or for hot reload UI:
-npm run dev:ui      # http://localhost:5173 (proxies API → :9090)
+npm run qr          # QR / otpauth URL → scan with Authenticator
+npm start           # :2775 :2525 :9090
+npm run build:ui    # serve inbox from :9090
+# or: npm run dev:ui   → http://localhost:5173
 ```
 
-Open the inbox, enter the **6-digit TOTP** from Authenticator, and messages appear live via SSE.
+Open the inbox → enter the **6-digit** Authenticator code → messages stream in live (SSE).
 
----
-
-## Docker (single image, all ports)
+### Docker (single image)
 
 ```bash
 cp .env.example .env
-# set JWT_SECRET, LOGIN_SECRET
-# for HTTPS deploy also set:
-#   PUBLIC_URL=https://tingg.your-domain.com
+# Required: JWT_SECRET, LOGIN_SECRET
+# Behind HTTPS also set:
+#   PUBLIC_URL=https://tingg.example.com
 #   COOKIE_SECURE=true
-#   CORS_ORIGINS=https://tingg.your-domain.com
-#   DOMAIN=tingg.your-domain.com
+#   CORS_ORIGINS=https://tingg.example.com
+#   DOMAIN=tingg.example.com
 
 docker compose up --build -d
-```
 
-Exposes:
-
-- **9090** — UI + REST + WhatsApp + SSE  
-- **2525** — SMTP  
-- **2775** — SMPP  
-
-Health: `GET /health`
-
-```bash
-# enroll Authenticator against the container env
+curl -s http://127.0.0.1:9090/health
 docker compose run --rm tingg node scripts/print-qr.js
+docker compose logs -f tingg
 ```
 
-### Coolify / Traefik
+| Check | Command |
+|-------|---------|
+| Container status | `docker compose ps` |
+| Health | `curl -s http://127.0.0.1:9090/health` |
+| Logs | `docker compose logs -f tingg` |
 
-1. Deploy this repo as **one Dockerfile** service.  
-2. Set the HTTP domain on port **9090** (labels in `docker-compose.yml` already declare Traefik `Host()` + forwarded proto).  
-3. Map **TCP** ports **2525** and **2775** on the host (or Coolify “ports” UI) — SMTP/SMPP are not HTTP and do not go through Traefik HTTP routers.  
-4. Env:
-
-| Variable | Production value |
-|----------|------------------|
-| `PUBLIC_URL` | `https://tingg.your-domain.com` |
-| `CORS_ORIGINS` | same origin (or comma list) |
-| `COOKIE_SECURE` | `true` |
-| `JWT_SECRET` | long random |
-| `LOGIN_SECRET` | shared Base32 TOTP secret |
-| `DOMAIN` | hostname for Traefik `Host()` (compose) |
-
-The app sets `trust proxy` so `X-Forwarded-Proto` / `X-Forwarded-For` from Traefik are respected for secure cookies.
-
-Security headers come from **Helmet**. Rate limits: 300 req/min global, 20/min on `POST /auth/login`.
+Published ports: **9090** (HTTP/UI), **2525** (SMTP), **2775** (SMPP).
 
 ---
 
-## TOTP authentication
+## Authentication (TOTP)
 
 All inbox users share **one** Authenticator enrollment (`LOGIN_SECRET`).
 
-### 1. Generate a secret
+### 1. Generate secrets
 
 ```bash
+# JWT signing key — any long random string
+openssl rand -hex 32
+
+# TOTP secret (Base32)
 node -e "console.log(require('speakeasy').generateSecret({length:20}).base32)"
 ```
 
-Put the Base32 string in `.env` as `LOGIN_SECRET=...`.
+Put them in `.env`:
+
+```env
+JWT_SECRET=...
+LOGIN_SECRET=...
+```
 
 ### 2. Enroll Authenticator
 
 ```bash
 npm run qr
-# or: docker compose run --rm tingg node scripts/print-qr.js
+# Docker: docker compose run --rm tingg node scripts/print-qr.js
 ```
 
-Scan the QR (or paste the `otpauth://…` URL) into Google Authenticator / 1Password / Authy.
+Scan the QR (or paste the `otpauth://…` URL) into Google Authenticator, 1Password, Authy, etc.
 
-Issuer/label defaults: `Tingg:devs` (`TOTP_ISSUER` / `TOTP_LABEL`).
+Defaults: issuer `Tingg`, label `devs` (`TOTP_ISSUER` / `TOTP_LABEL`).
 
-### 3. Login flow
+### 3. Login
 
-1. UI → enter 6-digit code  
-2. `POST /auth/login` `{ "code": "123456" }`  
-3. Server verifies TOTP (`TOTP_WINDOW`, default ±1 × 30s), sets **httpOnly** cookies:
-   - `access_token` (default 1h)
-   - `refresh_token` (default 7d)
-4. Protected routes require the access cookie (or `Authorization: Bearer …`)
+1. UI prompts for a 6-digit code  
+2. `POST /auth/login` with `{ "code": "123456" }`  
+3. Server verifies TOTP (`TOTP_WINDOW`, default ±1 × 30s)  
+4. Sets **httpOnly** cookies: `access_token` (1h), `refresh_token` (7d)
 
-| Method | Path | Auth |
-|--------|------|------|
-| `POST` | `/auth/login` | TOTP body |
-| `POST` | `/auth/refresh` | refresh cookie |
-| `POST` | `/auth/logout` | clears cookies |
-| `GET`  | `/auth/me` | access cookie |
-| `GET`  | `/messages` | access |
-| `GET`  | `/messages/:id` | access |
-| `DELETE` | `/messages` | access |
-| `GET`  | `/events/messages` | access (SSE) |
-| `GET`  | `/health` | open |
-| `POST` | `/whatsapp/send` | open (catcher) |
-
-SSE: `GET /events/messages` — UI uses `EventSource` with credentials; no polling.
+Protected routes accept the access cookie **or** `Authorization: Bearer <access_token>`.
 
 ---
 
-## Pointing services at Tingg
+## HTTP API
 
-**SMS (SMPP)** — e.g. message-service Onfon/local:
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/health` | — | Liveness |
+| `POST` | `/auth/login` | TOTP body | Login |
+| `POST` | `/auth/refresh` | Refresh cookie | Rotate tokens |
+| `POST` | `/auth/logout` | — | Clear cookies |
+| `GET` | `/auth/me` | Access | Session check |
+| `GET` | `/messages` | Access | List inbox |
+| `GET` | `/messages/:id` | Access | One message |
+| `DELETE` | `/messages` | Access | Clear inbox |
+| `GET` | `/events/messages` | Access | SSE live push |
+| `POST` | `/whatsapp/send` | — | WhatsApp catcher |
 
-- host = Docker host / service name  
-- port = `2775`  
-- `system_id` / `password` = `SMPP_SYSTEM_ID` / `SMPP_PASSWORD`
+Live updates: `GET /events/messages` (SSE). The UI uses `EventSource` with credentials — no polling.
 
-**Email (SMTP)** — any client:
+Security: **Helmet** headers, `trust proxy` for Traefik/Coolify, rate limit **300/min** global and **20/min** on `/auth/login`.
 
-- host + port `2525`  
-- auth optional (any user/pass accepted)  
-- no TLS (`STARTTLS` disabled for local catch)
+---
 
-**WhatsApp HTTP**
+## Point clients at Tingg
+
+### SMS (SMPP)
+
+| Setting | Value |
+|---------|--------|
+| Host | Docker host / service name |
+| Port | `2775` |
+| `system_id` | `SMPP_SYSTEM_ID` (default `test`) |
+| Password | `SMPP_PASSWORD` (default `test`) |
+
+### Email (SMTP)
+
+| Setting | Value |
+|---------|--------|
+| Host | Docker host / service name |
+| Port | `2525` |
+| Auth | Optional (any user/password accepted) |
+| TLS | Off (`STARTTLS` disabled) |
+
+### WhatsApp
 
 ```bash
 curl -s -X POST http://localhost:9090/whatsapp/send \
@@ -151,42 +169,73 @@ curl -s -X POST http://localhost:9090/whatsapp/send \
   -d '{"to":"+254700000000","body":"hello from test"}'
 ```
 
+Also accepts `POST /whatsapp` and `POST /v1/whatsapp/send`.
+
 ---
 
-## Environment reference
+## Deploy (Coolify / Traefik)
 
-See [`.env.example`](.env.example). Required: `JWT_SECRET`, `LOGIN_SECRET`.
+1. Deploy from this repo as **one Dockerfile**.  
+2. Route HTTPS to container port **9090**.  
+3. Publish **TCP** `2525` and `2775` separately — SMTP/SMPP are not HTTP and do not use Traefik HTTP routers.  
+4. Set production env:
+
+| Variable | Example |
+|----------|---------|
+| `PUBLIC_URL` | `https://tingg.example.com` |
+| `CORS_ORIGINS` | `https://tingg.example.com` |
+| `COOKIE_SECURE` | `true` |
+| `JWT_SECRET` | long random |
+| `LOGIN_SECRET` | shared Base32 TOTP secret |
+| `DOMAIN` | hostname for compose Traefik `Host()` |
+
+`docker-compose.yml` includes Traefik labels (`Host()`, TLS, forwarded proto). The app trusts `X-Forwarded-*` so Secure cookies work behind the proxy.
+
+---
+
+## Environment
+
+See [`.env.example`](.env.example). **Required:** `JWT_SECRET`, `LOGIN_SECRET`.
 
 | Key | Default | Notes |
-|-----|---------|-------|
+|-----|---------|--------|
 | `HTTP_PORT` | `9090` | UI + API |
 | `SMTP_PORT` | `2525` | Email |
 | `SMPP_PORT` | `2775` | SMS |
+| `SMPP_SYSTEM_ID` | `test` | SMPP bind |
+| `SMPP_PASSWORD` | `test` | SMPP bind |
+| `MAX_MESSAGES` | `2000` | In-memory ring buffer |
 | `SERVE_UI` | `true` | Serve `ui/dist` from Express |
 | `PUBLIC_URL` | — | Public HTTPS origin |
 | `CORS_ORIGINS` | localhost list | Credentialed CORS allowlist |
 | `COOKIE_SECURE` | `false` | `true` on HTTPS |
 | `TOTP_WINDOW` | `1` | ±30s clock skew |
+| `TOTP_ISSUER` | `Tingg` | Authenticator issuer |
+| `TOTP_LABEL` | `devs` | Authenticator account label |
+| `JWT_ACCESS_EXPIRES` | `1h` | Access cookie TTL |
+| `JWT_REFRESH_EXPIRES` | `7d` | Refresh cookie TTL |
 
 ---
 
 ## Project layout
 
 ```
-app.js              # Express + helmet + CORS + rate limits + starts listeners
-server/smpp.js      # SMS
-server/smtp.js      # Email
-server/http.js      # API + static UI
-server/whats-app.js # WhatsApp catcher
-api/                # Auth, messages, SSE
-lib/auth.js         # TOTP + JWT cookies
-ui/                 # React inbox (Vite)
-Dockerfile          # Multi-stage: build UI + one runtime image
-docker-compose.yml  # Ports + Traefik domain labels
+app.js                 Express bootstrap (helmet, CORS, rate limits)
+server/smpp.js         SMS (SMPP)
+server/smtp.js         Email (SMTP)
+server/http.js         API + static UI
+server/whats-app.js    WhatsApp HTTP catcher
+api/                   Auth, messages, SSE
+lib/auth.js            TOTP + JWT cookies
+ui/                    React inbox (Vite)
+Dockerfile             Multi-stage: build UI + one runtime image
+docker-compose.yml     Ports + Traefik domain labels
 ```
 
 ---
 
 ## License
 
-Private / internal use (Wakandi / Akeo).
+This project is licensed under the **GNU Affero General Public License v3.0** — see [LICENSE](LICENSE).
+
+If you run a modified version as a network service, AGPL requires you to offer the corresponding source to users of that service.
