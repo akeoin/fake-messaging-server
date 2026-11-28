@@ -1,0 +1,47 @@
+# Single-container Tingg — HTTP UI/API + SMTP + SMPP
+#
+# Local:
+#   cp .env.example .env   # set JWT_SECRET + LOGIN_SECRET
+#   docker compose up --build
+#
+# Coolify / Traefik: set PUBLIC_URL to your domain, COOKIE_SECURE=true,
+# and map TCP ports 2525 (SMTP) + 2775 (SMPP) in addition to HTTP.
+
+services:
+  tingg:
+    build: .
+    image: tingg:latest
+    container_name: tingg
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-9090}:9090"   # UI + API + WhatsApp + SSE
+      - "${SMTP_PORT:-2525}:2525"   # SMTP (email catcher)
+      - "${SMPP_PORT:-2775}:2775"   # SMPP (SMS catcher)
+    env_file:
+      - .env
+    environment:
+      HTTP_PORT: "9090"
+      SMTP_PORT: "2525"
+      SMPP_PORT: "2775"
+      SERVE_UI: "true"
+      # Override in .env for production behind HTTPS:
+      # PUBLIC_URL=https://tingg.your-domain.com
+      # COOKIE_SECURE=true
+      # CORS_ORIGINS=https://tingg.your-domain.com
+    labels:
+      # Traefik / Coolify-style HTTP routing (optional — enable when behind Traefik)
+      - "traefik.enable=true"
+      - "traefik.http.routers.tingg.rule=Host(`${DOMAIN:-tingg.localhost}`)"
+      - "traefik.http.routers.tingg.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.tingg.tls=true"
+      - "traefik.http.routers.tingg.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.services.tingg.loadbalancer.server.port=9090"
+      # Forward real client + proto for secure cookies / logging
+      - "traefik.http.middlewares.tingg-headers.headers.customrequestheaders.X-Forwarded-Proto=https"
+      - "traefik.http.routers.tingg.middlewares=tingg-headers"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

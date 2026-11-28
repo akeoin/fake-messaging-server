@@ -1,0 +1,29 @@
+'use strict';
+
+const { Router } = require('express');
+const {
+  listMessages,
+  getMessage,
+  clearMessages,
+  health,
+} = require('./messages.controller');
+const { login, refresh, logout, me } = require('./auth.controller');
+const { streamMessages } = require('./events.controller');
+const { requireAuth } = require('./auth.middleware');
+
+const router = Router();
+
+router.get('/health', health);
+
+router.post('/auth/login', login);
+router.post('/auth/refresh', refresh);
+router.post('/auth/logout', logout);
+router.get('/auth/me', me);
+
+router.get('/events/messages', requireAuth, streamMessages);
+
+router.get('/messages', requireAuth, listMessages);
+router.get('/messages/:id', requireAuth, getMessage);
+router.delete('/messages', requireAuth, clearMessages);
+
+module.exports = router;

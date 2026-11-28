@@ -1,0 +1,92 @@
+'use strict';
+
+/**
+ * Independent WhatsApp HTTP catcher — POST /whatsapp/send
+ * Left open so external tools can push without browser cookies.
+ */
+
+const store = require('../lib/store');
+const { info, warn, mask } = require('../lib/log');
+
+const asString = (value) => String(value ?? '').trim();
+
+const validateSend = (body) => {
+  if (!body || typeof body !== 'object') {
+    return { ok: false, error: 'JSON body required' };
+  }
+
+  const rawTo = body.to ?? body.recipient ?? body.phone;
+  const toList = Array.isArray(rawTo)
+    ? rawTo.map(asString).filter(Boolean)
+    : rawTo
+      ? [asString(rawTo)]
+      : [];
+
+  if (!toList.length) {
+    return { ok: false, error: 'to is required (string or string[])' };
+  }
+
+  const from = asString(body.from ?? body.sender ?? '');
+  const text = asString(body.body ?? body.text ?? body.message ?? '');
+  const template = asString(body.template ?? body.templateName ?? body.templateId ?? '');
+  const params =
+    body.params && typeof body.params === 'object' && !Array.isArray(body.params)
+      ? body.params
+      : undefined;
+
+  if (!text && !template) {
+    return { ok: false, error: 'body or template is required' };
+  }
+
+  return {
+    ok: true,
+    data: { toList, from, text, template, params, meta: body.meta },
+  };
+};
+
+const acceptWhatsApp = (req, res) => {
+  const validated = validateSend(req.body);
+  if (!validated.ok) {
+    warn('whatsapp', 'rejected', { error: validated.error });
+    return res.status(400).json({ error: validated.error });
+  }
+
+  const { toList, from, text, template, params, meta } = validated.data;
+  const messageIds = [];
+
+  for (const to of toList) {
+    const messageId = `wa-${Date.now()}-${to.slice(-4) || 'x'}`;
+    const record = store.push({
+      channel: 'whatsapp',
+      contentType: template ? 'template' : 'text',
+      from: from || null,
+      to,
+      body: text || null,
+      template: template || null,
+      params: params || null,
+      meta: meta || null,
+      messageId,
+    });
+    messageIds.push(messageId);
+    info('whatsapp', 'accepted', {
+      id: record.id,
+      messageId,
+      to: mask(to),
+      from: from ? mask(from) : null,
+      template: template || null,
+      chars: text ? text.length : 0,
+    });
+  }
+
+  return res.status(201).json({
+    ok: true,
+    messageId: messageIds[0],
+    messageIds,
+  });
+};
+
+const mountWhatsAppRoutes = (app) => {
+  app.post(['/whatsapp/send', '/whatsapp', '/v1/whatsapp/send'], acceptWhatsApp);
+};
+
+module.exports = { mountWhatsAppRoutes, acceptWhatsApp };

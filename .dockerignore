@@ -1,0 +1,11 @@
+node_modules
+ui/node_modules
+ui/dist
+.git
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+README.md
+docker-compose.yml

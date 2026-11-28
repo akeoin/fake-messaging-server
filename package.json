@@ -1,0 +1,30 @@
+{
+  "name": "tingg",
+  "version": "0.1.0",
+  "description": "Tingg — local fake SMS / email / WhatsApp receivers + live inbox",
+  "private": true,
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "dev": "node --watch app.js",
+    "dev:ui": "npm run dev --prefix ui",
+    "build:ui": "npm run build --prefix ui",
+    "qr": "node scripts/print-qr.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "express": "^4.21.2",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "mailparser": "^3.7.2",
+    "qrcode-terminal": "^0.12.0",
+    "smpp": "^0.6.0-rc.4",
+    "smtp-server": "^3.13.6",
+    "speakeasy": "^2.0.0"
+  }
+}
