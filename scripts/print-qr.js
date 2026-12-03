@@ -1,6 +1,6 @@
 'use strict';
 
-/** Print TOTP otpauth URL + terminal QR for LOGIN_SECRET (share with devs). */
+/** Print this week's and next week's Authenticator key (derived from LOGIN_SECRET) as QR codes. */
 
 try {
   require('fs').accessSync(require('path').join(__dirname, '..', '.env'));
@@ -27,14 +27,12 @@ try {
 }
 
 const qrcode = require('qrcode-terminal');
-const { otpauthUrl, assertSecrets } = require('../lib/auth');
-const config = require('../lib/config');
+const { enrollments } = require('../lib/auth');
 
-assertSecrets();
-const url = otpauthUrl();
-
-console.log('\nAdd this to Authenticator (all devs share the same secret):\n');
-console.log(url);
-console.log('\nLOGIN_SECRET:', config.loginSecret);
-console.log('\nQR:\n');
-qrcode.generate(url, { small: true });
+const { current, next } = enrollments();
+for (const [title, key] of [['This week', current], ['Next week', next]]) {
+  console.log(`\n${title}: valid ${key.validFrom} → ${key.validUntil}`);
+  console.log(key.otpauthUrl);
+  console.log(`Manual entry key: ${key.secret}`);
+  qrcode.generate(key.otpauthUrl, { small: true });
+}

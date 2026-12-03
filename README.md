@@ -86,7 +86,18 @@ Published ports: **9090** (HTTP/UI), **2525** (SMTP), **2775** (SMPP).
 
 ## Authentication (TOTP)
 
-All inbox users share **one** Authenticator enrollment (`LOGIN_SECRET`).
+All inbox users share **one** Authenticator key, and that key **rotates every week**.
+
+`LOGIN_SECRET` is a master secret that nobody scans. Each week's key is derived from it
+(HMAC-SHA256 of the week number), so rotation needs no storage, survives restarts, and is
+identical across instances.
+
+| | |
+|---|---|
+| Switch time | Every **Monday 00:00 UTC** |
+| Old keys | Stop working **at the switch**: last week's QR is rejected from Monday 00:00 UTC |
+| Sessions | Tied to the key used to sign in; they end at the switch too (refresh can't extend them) |
+| Next key | Someone with server access runs `npm run qr` before Monday and shares next week's QR with the team |
 
 ### 1. Generate secrets
 
@@ -112,16 +123,19 @@ npm run qr
 # Docker: docker compose run --rm tingg node scripts/print-qr.js
 ```
 
-Scan the QR (or paste the `otpauth://…` URL) into Google Authenticator, 1Password, Authy, etc.
+Prints this week's and next week's key (QR, `otpauth://…` URL and manual-entry key). Share
+next week's with the team before Monday; they scan it into Google Authenticator, 1Password,
+Authy, etc.
 
-Defaults: issuer `Tingg`, label `devs` (`TOTP_ISSUER` / `TOTP_LABEL`).
+Entries are labelled with their start date, e.g. `Tingg: devs 2026-12-07` (`TOTP_ISSUER` /
+`TOTP_LABEL`). Delete old ones once they expire.
 
 ### 3. Login
 
 1. UI prompts for a 6-digit code  
 2. `POST /auth/login` with `{ "code": "123456" }`  
-3. Server verifies TOTP (`TOTP_WINDOW`, default ±1 × 30s)  
-4. Sets **httpOnly** cookies: `access_token` (1h), `refresh_token` (7d)
+3. Server verifies TOTP against this week's key only (`TOTP_WINDOW`, default ±1 × 30s)  
+4. Sets **httpOnly** cookies: `access_token` (1h), `refresh_token` (7d, capped by the key's expiry)
 
 Protected routes accept the access cookie **or** `Authorization: Bearer <access_token>`.
 
@@ -193,7 +207,7 @@ Also accepts `POST /whatsapp` and `POST /v1/whatsapp/send`.
 | `CORS_ORIGINS` | `https://tingg.example.com` |
 | `COOKIE_SECURE` | `true` |
 | `JWT_SECRET` | long random |
-| `LOGIN_SECRET` | shared Base32 TOTP secret |
+| `LOGIN_SECRET` | master secret weekly TOTP keys are derived from |
 | `DOMAIN` | hostname for compose Traefik `Host()` |
 
 `docker-compose.yml` includes Traefik labels (`Host()`, TLS, forwarded proto). The app trusts `X-Forwarded-*` so Secure cookies work behind the proxy.

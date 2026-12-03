@@ -17,7 +17,8 @@
     "dev": "node --watch app.js",
     "dev:ui": "npm run dev --prefix ui",
     "build:ui": "npm run build --prefix ui",
-    "qr": "node scripts/print-qr.js"
+    "qr": "node scripts/print-qr.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=18"
