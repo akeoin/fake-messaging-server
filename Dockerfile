@@ -1,12 +1,13 @@
 # Tingg — single image: SMPP + SMTP + HTTP API + inbox UI
-FROM node:20-alpine AS ui-build
+# Node 24 LTS (20 is end-of-life and gets no security fixes).
+FROM node:24-alpine AS ui-build
 WORKDIR /build/ui
 COPY ui/package.json ui/package-lock.json ./
 RUN npm ci
 COPY ui/ ./
 RUN npm run build
 
-FROM node:20-alpine AS runtime
+FROM node:24-alpine AS runtime
 WORKDIR /app
 
 ENV NODE_ENV=production \
@@ -24,6 +25,9 @@ COPY lib ./lib
 COPY server ./server
 COPY scripts ./scripts
 COPY --from=ui-build /build/ui/dist ./ui/dist
+
+# Unprivileged: files stay root-owned (read-only to the app); ports are all > 1024.
+USER node
 
 EXPOSE 9090 2525 2775
 
