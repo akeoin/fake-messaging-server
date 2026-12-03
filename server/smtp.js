@@ -17,6 +17,8 @@ const startSmtp = () => {
     logger: false,
     banner: 'fake-messaging SMTP',
     size: MAX_EMAIL_BYTES,
+    // Each connection may buffer up to MAX_EMAIL_BYTES: cap concurrent senders.
+    maxClients: 10,
 
     onConnect(session, callback) {
       info('smtp', 'client connected', {
@@ -114,7 +116,6 @@ const startSmtp = () => {
               messageId,
               from: mask(from, 8),
               to: recipients.map((r) => mask(r, 8)),
-              subject: subject.slice(0, 80),
             });
 
             callback();

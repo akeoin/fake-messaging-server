@@ -28,10 +28,16 @@ const streamMessages = (req, res) => {
     res.write(`: ping ${Date.now()}\n\n`);
   }, 25000);
 
+  // End the stream when the access token expires; the inbox re-authenticates and reconnects.
+  // Without this a stream opened once would keep delivering messages after logout or expiry.
+  const expiresIn = Math.min(Math.max(req.auth.exp * 1000 - Date.now(), 0), 2 ** 31 - 1);
+  const expiry = setTimeout(() => res.end(), expiresIn);
+
   info('sse', 'client connected');
 
   req.on('close', () => {
     clearInterval(heartbeat);
+    clearTimeout(expiry);
     bus.off('message:created', onCreated);
     bus.off('messages:cleared', onCleared);
     info('sse', 'client disconnected');

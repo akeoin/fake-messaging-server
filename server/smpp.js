@@ -126,6 +126,10 @@ const startSmpp = () => {
     });
   });
 
+  if (config.smppPassword === 'test') {
+    warn('smpp', 'SMPP_PASSWORD is the public default "test": anyone who can reach this port can send SMS into the inbox. Set SMPP_PASSWORD or use per-environment logins.');
+  }
+
   server.listen(config.smppPort, () => {
     info('smpp', `listening on :${config.smppPort}`, {
       system_id: config.smppSystemId,

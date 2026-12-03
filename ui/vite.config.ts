@@ -9,6 +9,7 @@ export default defineConfig({
     proxy: {
       '/auth': 'http://127.0.0.1:9090',
       '/messages': 'http://127.0.0.1:9090',
+      '/environments': 'http://127.0.0.1:9090',
       '/events': {
         target: 'http://127.0.0.1:9090',
         changeOrigin: true,

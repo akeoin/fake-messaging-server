@@ -12,11 +12,19 @@ const TAB_LABEL: Record<Tab, string> = {
 
 /** Links in an email open in a new tab instead of inside the sandboxed frame. */
 const BASE = '<base target="_blank">'
-const withBaseTarget = (html: string) =>
-  /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (head) => head + BASE) : BASE + html
+const withBaseTarget = (html: string) => {
+  // indexOf, not /<head[^>]*>/: that regex backtracks quadratically on crafted HTML.
+  const head = html.toLowerCase().indexOf('<head')
+  const end = head === -1 ? -1 : html.indexOf('>', head)
+  return end === -1 ? BASE + html : html.slice(0, end + 1) + BASE + html.slice(end + 1)
+}
 
 const fileSize = (bytes: number) =>
-  bytes < 1024 ? `${bytes} B` : bytes < 1024 ** 2 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`
+  bytes < 1024
+    ? `${bytes} B`
+    : bytes < 1024 ** 2
+      ? `${(bytes / 1024).toFixed(1)} KB`
+      : `${(bytes / 1024 ** 2).toFixed(1)} MB`
 
 const fullTime = (iso: string) =>
   new Date(iso).toLocaleString(undefined, {

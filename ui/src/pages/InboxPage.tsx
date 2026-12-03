@@ -117,33 +117,58 @@ export function InboxPage() {
   }, [hasMore, loadPage])
 
   useEffect(() => {
-    const stop = subscribeMessageEvents({
-      onMessage: (msg) => {
-        setLive(true)
-        // The server applies filters; re-ask it rather than show an unfiltered message.
-        if (reloadRef.current) {
-          reloadRef.current()
-          return
-        }
-        setMessages((prev) => {
-          if (prev.some((m) => m.id === msg.id)) return prev
-          return [msg, ...prev]
-        })
-        setTotal((t) => t + 1)
-        offsetRef.current += 1
-      },
-      onCleared: () => {
-        setLive(true)
-        setMessages([])
-        setTotal(0)
-        setSelectedId(null)
-        offsetRef.current = 0
-      },
-      onError: () => setLive(false),
-    })
-    setLive(true)
-    return stop
-  }, [])
+    let stop = () => {}
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let cancelled = false
+    const connect = () => {
+      stop = subscribeMessageEvents({
+        onMessage: (msg) => {
+          setLive(true)
+          // The server applies filters; re-ask it rather than show an unfiltered message.
+          if (reloadRef.current) {
+            reloadRef.current()
+            return
+          }
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === msg.id)) return prev
+            return [msg, ...prev]
+          })
+          setTotal((t) => t + 1)
+          offsetRef.current += 1
+        },
+        onCleared: () => {
+          setLive(true)
+          setMessages([])
+          setTotal(0)
+          setSelectedId(null)
+          offsetRef.current = 0
+        },
+        // The server ends the stream when the access token expires (or restarts): refresh the
+        // login and reconnect; only a rejected refresh sends the user back to the code screen.
+        onError: () => {
+          stop()
+          setLive(false)
+          api.refresh().then(
+            () => {
+              if (!cancelled) connect()
+            },
+            (e: Error & { status?: number }) => {
+              if (cancelled) return
+              if (e.status === 401) navigate('/login', { replace: true })
+              else retry = setTimeout(connect, 5000)
+            },
+          )
+        },
+      })
+      setLive(true)
+    }
+    connect()
+    return () => {
+      cancelled = true
+      clearTimeout(retry)
+      stop()
+    }
+  }, [navigate])
 
   const selected = useMemo(
     () => messages.find((m) => m.id === selectedId) ?? null,

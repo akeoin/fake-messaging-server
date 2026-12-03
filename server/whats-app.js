@@ -10,6 +10,9 @@ const { info, warn, mask } = require('../lib/log');
 
 const asString = (value) => String(value ?? '').trim();
 
+/** One request must not be able to flood (and so evict) the whole inbox. */
+const MAX_RECIPIENTS = 50;
+
 const validateSend = (body) => {
   if (!body || typeof body !== 'object') {
     return { ok: false, error: 'JSON body required' };
@@ -24,6 +27,9 @@ const validateSend = (body) => {
 
   if (!toList.length) {
     return { ok: false, error: 'to is required (string or string[])' };
+  }
+  if (toList.length > MAX_RECIPIENTS) {
+    return { ok: false, error: `at most ${MAX_RECIPIENTS} recipients per request` };
   }
 
   const from = asString(body.from ?? body.sender ?? '');
@@ -64,7 +70,8 @@ const acceptWhatsApp = (req, res) => {
       body: text || null,
       template: template || null,
       params: params || null,
-      meta: meta || null,
+      // Caller's meta kept apart: it must not spoof server-set fields (systemId, cc, attachments).
+      meta: { transport: 'http', ...(meta ? { client: meta } : {}) },
       messageId,
     });
     messageIds.push(messageId);

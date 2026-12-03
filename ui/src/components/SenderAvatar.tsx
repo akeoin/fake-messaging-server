@@ -3,8 +3,14 @@ import type { Channel } from '../lib/api'
 
 export function parseFrom(from: string | null) {
   if (!from) return { name: 'Unknown', detail: null as string | null }
-  const angled = from.match(/^(.+?)\s*<([^>]+)>$/)
-  if (angled) return { name: angled[1].trim().replace(/^"(.*)"$/, '$1'), detail: angled[2].trim() }
+  // indexOf, not a regex: `From` is attacker-controlled and backtracking regexes freeze the tab.
+  const trimmed = from.trim()
+  const start = trimmed.endsWith('>') ? trimmed.lastIndexOf('<') : -1
+  if (start > 0) {
+    const name = trimmed.slice(0, start).trim()
+    const quoted = name.length > 1 && name.startsWith('"') && name.endsWith('"')
+    return { name: quoted ? name.slice(1, -1) : name, detail: trimmed.slice(start + 1, -1).trim() }
+  }
   if (from.includes('@')) {
     const local = from.split('@')[0] || from
     return { name: local, detail: from }
@@ -13,7 +19,11 @@ export function parseFrom(from: string | null) {
 }
 
 export function initials(name: string) {
-  const parts = name.replace(/[^a-zA-Z0-9\s]/g, ' ').trim().split(/\s+/).filter(Boolean)
+  const parts = name
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
   if (parts.length >= 2) return (parts[0]![0]! + parts[1]![0]!).toUpperCase()
   return name.slice(0, 2).toUpperCase() || '?'
 }

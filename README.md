@@ -156,9 +156,10 @@ Security: **Helmet** headers, `trust proxy` for Traefik/Coolify, rate limit **30
 
 Email HTML renders in a sandboxed frame: the email's own styles show, scripts never run and
 links open in a new tab. Attachments are listed with their size and always download as files.
-Inline `cid:` images show inside the HTML. Raw sources and attachments are kept in memory
-within a 200 MB budget; past it the oldest are dropped (the message stays, its Raw tab and
-attachments go).
+Inline `cid:` images show inside the HTML.
+
+Everything is kept in memory: at most `MAX_MESSAGES` messages and `STORE_MAX_MB` (default 300)
+of bodies, raw sources and attachments. Past either limit the oldest messages are dropped.
 
 ## Point clients at Tingg
 
@@ -188,7 +189,7 @@ curl -s -X POST http://localhost:9090/whatsapp/send \
   -d '{"to":"+254700000000","body":"hello from test"}'
 ```
 
-Also accepts `POST /whatsapp` and `POST /v1/whatsapp/send`.
+Also accepts `POST /whatsapp` and `POST /v1/whatsapp/send`. At most 50 recipients per request; a `meta` object you send is stored as `meta.client`.
 
 ---
 
@@ -233,6 +234,7 @@ See [`.env.example`](.env.example). **Required:** `JWT_SECRET`, `LOGIN_SECRET`.
 | `TOTP_LABEL` | `devs` | Authenticator account label |
 | `JWT_ACCESS_EXPIRES` | `1h` | Access cookie TTL |
 | `JWT_REFRESH_EXPIRES` | `7d` | Refresh cookie TTL |
+| `STORE_MAX_MB` | `300` | In-memory budget for stored messages; oldest evicted first |
 | `ENVIRONMENTS` | — | JSON list of dev environments for the inbox filter (below) |
 
 ### Environment filter
@@ -257,7 +259,11 @@ SMS are matched by login, not sender: message-service sends the SACCO's **sender
 at Tingg with its own `systemId` / `password` (SMPP limits: ≤ 15 and ≤ 8 characters). The shared
 `SMPP_SYSTEM_ID` login keeps working; its SMS just belong to no environment.
 
-Any field can be left out if the environment doesn't use that channel. Invalid JSON, duplicate
+Any field can be left out if the environment doesn't use that channel.
+
+Only the SMS label is authenticated (it needs the SMPP password). Email and WhatsApp labels
+trust the sender, which anyone who can reach the SMTP port or `/whatsapp/send` can set, so
+don't treat "dev1" on an email as proof it came from dev1. Invalid JSON, duplicate
 names or a reused `systemId` stop the server at startup with an error naming the problem.
 
 ---
