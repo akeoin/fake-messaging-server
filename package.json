@@ -22,7 +22,7 @@
     "seed": "node scripts/seed.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20.12"
   },
   "dependencies": {
     "cookie-parser": "^1.4.7",
