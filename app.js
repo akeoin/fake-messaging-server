@@ -109,6 +109,21 @@ app.use(
   }),
 );
 
+// Global cap on failed logins: the TOTP is shared, so guessing must be bounded across all
+// clients too (X-Forwarded-For can be forged when the port is reached without the proxy).
+app.use(
+  '/auth/login',
+  rateLimit({
+    windowMs: 15 * 60_000,
+    max: 50,
+    keyGenerator: () => 'all-clients',
+    skipSuccessfulRequests: true,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'too many login attempts' },
+  }),
+);
+
 console.log('fake-messaging starting…');
 console.log(`  SMPP  :${config.smppPort}  (system_id=${config.smppSystemId})`);
 console.log(`  SMTP  :${config.smtpPort}`);
