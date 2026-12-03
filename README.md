@@ -139,6 +139,13 @@ Entries are labelled with their start date, e.g. `Tingg: devs 2026-12-07` (`TOTP
 
 Protected routes accept the access cookie **or** `Authorization: Bearer <access_token>`.
 
+Guessing protection: 20 login attempts/min per IP, plus **50 failed logins per 15 min across all
+clients** (the code is shared, and `X-Forwarded-For` can be forged if port 9090 is reached
+without the proxy — docker-compose binds it to localhost for that reason). Tokens never outlive
+the weekly key: they expire at Monday 00:00 UTC at the latest. The server refuses to start with
+the `.env.example` placeholders, a previously published `LOGIN_SECRET`, or a `JWT_SECRET`
+shorter than 32 characters.
+
 ---
 
 ## HTTP API

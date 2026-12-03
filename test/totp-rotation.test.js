@@ -1,6 +1,6 @@
 'use strict';
 
-process.env.JWT_SECRET = 'test-jwt-secret';
+process.env.JWT_SECRET = 'test-jwt-secret-at-least-32-characters';
 process.env.LOGIN_SECRET = 'test-master-secret';
 
 const test = require('node:test');
@@ -37,6 +37,9 @@ test('the old key stops working at the switch; the new key works right away', ()
 test('a session ends when the key it logged in with stops being accepted', () => {
   const { kp } = jwt.decode(signRefresh(verifyTotp(codeAt(enrollments().current, Date.now()))));
   assert.doesNotThrow(() => verifyToken(signRefresh(kp), 'refresh'));
-  assert.throws(() => verifyToken(signRefresh(kp - 1), 'refresh'), /rotated/);
-  assert.throws(() => verifyToken(jwt.sign({ typ: 'refresh' }, 'test-jwt-secret'), 'refresh'), /rotated/);
+  // Last week's session: expired at the switch (and its key is no longer accepted either).
+  assert.throws(() => verifyToken(signRefresh(kp - 1), 'refresh'), /rotated|expired/);
+  assert.throws(() => verifyToken(jwt.sign({ typ: 'refresh' }, process.env.JWT_SECRET), 'refresh'), /rotated/);
+  const { exp } = jwt.decode(signRefresh(kp));
+  assert.ok(exp * 1000 <= Date.parse(enrollments().next.validFrom), 'token never outlives its key');
 });
