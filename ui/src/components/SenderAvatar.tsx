@@ -4,7 +4,7 @@ import type { Channel } from '../lib/api'
 export function parseFrom(from: string | null) {
   if (!from) return { name: 'Unknown', detail: null as string | null }
   const angled = from.match(/^(.+?)\s*<([^>]+)>$/)
-  if (angled) return { name: angled[1].trim(), detail: angled[2].trim() }
+  if (angled) return { name: angled[1].trim().replace(/^"(.*)"$/, '$1'), detail: angled[2].trim() }
   if (from.includes('@')) {
     const local = from.split('@')[0] || from
     return { name: local, detail: from }

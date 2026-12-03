@@ -38,7 +38,12 @@ const startSmpp = () => {
         return;
       }
 
-      if (id !== config.smppSystemId || password !== config.smppPassword) {
+      const validLogin =
+        (id === config.smppSystemId && password === config.smppPassword) ||
+        config.environments.some(
+          (env) => env.smpp?.systemId === id && env.smpp.password === password,
+        );
+      if (!validLogin) {
         warn('smpp', 'bind rejected: bad credentials', { system_id: id });
         session.send(
           pdu.response({ command_status: smpp.ESME_RINVPASWD }),

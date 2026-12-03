@@ -7,15 +7,15 @@ import { MessagePane } from '../components/MessagePane'
 import { SplitPane } from '../components/SplitPane'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { TinggMark } from '../components/TinggMark'
-import { api, subscribeMessageEvents, type Message } from '../lib/api'
+import { api, subscribeMessageEvents, type Message, type SourceOptions } from '../lib/api'
 
-type Filters = { from: string; to: string; q: string }
+type Filters = { from: string; to: string; q: string; source: string }
 
 const PAGE = 40
 
 export function InboxPage() {
   const navigate = useNavigate()
-  const [filters, setFilters] = useState<Filters>({ from: '', to: '', q: '' })
+  const [filters, setFilters] = useState<Filters>({ from: '', to: '', q: '', source: '' })
   const [debounced, setDebounced] = useState(filters)
   const [messages, setMessages] = useState<Message[]>([])
   const [total, setTotal] = useState(0)
@@ -24,8 +24,17 @@ export function InboxPage() {
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [live, setLive] = useState(false)
+  const [sources, setSources] = useState<SourceOptions>({ environments: [], senders: [] })
   const offsetRef = useRef(0)
   const loadingMoreRef = useRef(false)
+  /** Set while a filter is active: live messages then reload the filtered list. */
+  const reloadRef = useRef<(() => void) | null>(null)
+
+  const loadSources = useCallback(() => {
+    api.environments().then(setSources, () => {})
+  }, [])
+
+  useEffect(loadSources, [loadSources])
 
   useEffect(() => {
     const t = setTimeout(() => setDebounced(filters), 250)
@@ -37,6 +46,8 @@ export function InboxPage() {
       from: debounced.from || undefined,
       to: debounced.to || undefined,
       q: debounced.q || undefined,
+      env: debounced.source.startsWith('env:') ? debounced.source.slice(4) : undefined,
+      sender: debounced.source.startsWith('sender:') ? debounced.source.slice(7) : undefined,
     }),
     [debounced],
   )
@@ -78,6 +89,23 @@ export function InboxPage() {
 
   const hasMore = messages.length < total
 
+  useEffect(() => {
+    if (!Object.values(queryBase).some(Boolean)) {
+      reloadRef.current = null
+      return
+    }
+    // Throttled: a bulk send must not burst past the API rate limit.
+    let pending: ReturnType<typeof setTimeout> | undefined
+    reloadRef.current = () => {
+      if (pending !== undefined) return
+      pending = setTimeout(() => {
+        pending = undefined
+        void loadPage(0, false)
+      }, 500)
+    }
+    return () => clearTimeout(pending)
+  }, [queryBase, loadPage])
+
   const onLoadMore = useCallback(() => {
     if (loadingMoreRef.current || !hasMore) return
     loadingMoreRef.current = true
@@ -92,6 +120,11 @@ export function InboxPage() {
     const stop = subscribeMessageEvents({
       onMessage: (msg) => {
         setLive(true)
+        // The server applies filters; re-ask it rather than show an unfiltered message.
+        if (reloadRef.current) {
+          reloadRef.current()
+          return
+        }
         setMessages((prev) => {
           if (prev.some((m) => m.id === msg.id)) return prev
           return [msg, ...prev]
@@ -170,7 +203,12 @@ export function InboxPage() {
       <SplitPane
         left={
           <div className="flex min-h-0 flex-1 flex-col">
-            <FilterBar value={filters} onChange={setFilters} />
+            <FilterBar
+              value={filters}
+              onChange={setFilters}
+              sources={sources}
+              onOpenSources={loadSources}
+            />
             <div className="min-h-0 flex-1">
               {loading && !messages.length ? (
                 <div className="flex h-full items-center justify-center text-sm text-mute">

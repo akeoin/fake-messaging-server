@@ -16,12 +16,18 @@ export type Message = {
   meta: Record<string, unknown> | null
 }
 
+/** Email attachment metadata (`meta.attachments`); bytes come from the download URL. */
+export type AttachmentInfo = { filename: string; contentType: string; size: number }
+
 export type MessageListResponse = {
   data: Message[]
   total: number
   limit: number
   offset: number
 }
+
+/** Inbox source filter options: configured environments + senders in none of them. */
+export type SourceOptions = { environments: string[]; senders: string[] }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -55,6 +61,12 @@ export const api = {
     }),
   logout: () => request<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
   refresh: () => request<{ ok: boolean }>('/auth/refresh', { method: 'POST' }),
+  environments: () => request<SourceOptions>('/environments'),
+  raw: async (id: string) => {
+    const res = await fetch(`/messages/${encodeURIComponent(id)}/raw`, { credentials: 'include' })
+    if (!res.ok) throw new Error(res.statusText)
+    return res.text()
+  },
   messages: (params: Record<string, string | undefined>) => {
     const q = new URLSearchParams()
     Object.entries(params).forEach(([k, v]) => {

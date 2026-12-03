@@ -22,7 +22,7 @@ One process (or one Docker image) opens all of these:
 | Port | Service | Notes |
 |------|---------|--------|
 | `2775` | **SMPP** | SMS |
-| `2525` | **SMTP** | Email (auth optional, no STARTTLS) |
+| `2525` | **SMTP** | Email (auth optional, no STARTTLS, max 25 MB per email) |
 | `9090` | **HTTP** | Inbox UI · REST API · WhatsApp catcher · SSE |
 
 Local UI hot-reload uses Vite on `5173` (proxies API → `9090`). In Docker, the UI is served from `9090`.
@@ -50,6 +50,7 @@ cp .env.example .env
 npm install
 npm run qr          # QR / otpauth URL → scan with Authenticator
 npm start           # :2775 :2525 :9090
+npm run seed        # optional: sample email / SMS / WhatsApp per environment
 npm run build:ui    # serve inbox from :9090
 # or: npm run dev:ui   → http://localhost:5173
 ```
@@ -136,8 +137,11 @@ Protected routes accept the access cookie **or** `Authorization: Bearer <access_
 | `POST` | `/auth/refresh` | Refresh cookie | Rotate tokens |
 | `POST` | `/auth/logout` | — | Clear cookies |
 | `GET` | `/auth/me` | Access | Session check |
-| `GET` | `/messages` | Access | List inbox |
+| `GET` | `/environments` | Access | Environment names for the filter |
+| `GET` | `/messages` | Access | List inbox (`?env=dev1` filters by environment) |
 | `GET` | `/messages/:id` | Access | One message |
+| `GET` | `/messages/:id/raw` | Access | Email source as plain text (Raw tab, `.eml` download) |
+| `GET` | `/messages/:id/attachments/:index` | Access | Download one attachment (`meta.attachments[index]`) |
 | `DELETE` | `/messages` | Access | Clear inbox |
 | `GET` | `/events/messages` | Access | SSE live push |
 | `POST` | `/whatsapp/send` | — | WhatsApp catcher |
@@ -147,6 +151,14 @@ Live updates: `GET /events/messages` (SSE). The UI uses `EventSource` with crede
 Security: **Helmet** headers, `trust proxy` for Traefik/Coolify, rate limit **300/min** global and **20/min** on `/auth/login`.
 
 ---
+
+### Email view
+
+Email HTML renders in a sandboxed frame: the email's own styles show, scripts never run and
+links open in a new tab. Attachments are listed with their size and always download as files.
+Inline `cid:` images show inside the HTML. Raw sources and attachments are kept in memory
+within a 200 MB budget; past it the oldest are dropped (the message stays, its Raw tab and
+attachments go).
 
 ## Point clients at Tingg
 
@@ -221,6 +233,32 @@ See [`.env.example`](.env.example). **Required:** `JWT_SECRET`, `LOGIN_SECRET`.
 | `TOTP_LABEL` | `devs` | Authenticator account label |
 | `JWT_ACCESS_EXPIRES` | `1h` | Access cookie TTL |
 | `JWT_REFRESH_EXPIRES` | `7d` | Refresh cookie TTL |
+| `ENVIRONMENTS` | — | JSON list of dev environments for the inbox filter (below) |
+
+### Environment filter
+
+Set `ENVIRONMENTS` to one line of JSON describing each dev environment:
+
+```env
+ENVIRONMENTS={"environments":[{"name":"dev1","email":"noreply@dev1.example.com","whatsapp":"+10000000001","smpp":{"systemId":"dev1","password":"secret1"}},{"name":"dev2","email":"noreply@dev2.example.com","smpp":{"systemId":"dev2","password":"secret2"}}]}
+```
+
+The inbox then shows an environment dropdown beside the search box. A message belongs to an
+environment when:
+
+| Channel | Matched by |
+|---------|------------|
+| Email | Sender address is **exactly** `email` (case-insensitive) |
+| SMS | It arrived over that environment's own SMPP login (`smpp.systemId`) |
+| WhatsApp | Sender is **exactly** `whatsapp` (case-insensitive) |
+
+SMS are matched by login, not sender: message-service sends the SACCO's **sender ID** as
+`source_addr`, and several environments can share one. Point each environment's message-service
+at Tingg with its own `systemId` / `password` (SMPP limits: ≤ 15 and ≤ 8 characters). The shared
+`SMPP_SYSTEM_ID` login keeps working; its SMS just belong to no environment.
+
+Any field can be left out if the environment doesn't use that channel. Invalid JSON, duplicate
+names or a reused `systemId` stop the server at startup with an error naming the problem.
 
 ---
 
