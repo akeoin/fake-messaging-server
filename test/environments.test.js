@@ -22,7 +22,7 @@ test('parses the ENVIRONMENTS JSON and rejects bad config', () => {
   assert.deepStrictEqual(dev1, {
     name: 'dev1',
     email: 'noreply@dev1.example.com',
-    whatsapp: '+10000000001',
+    whatsapp: '10000000001',
     smpp: { systemId: 'dev1', password: 'secret1' },
   });
   assert.strictEqual(dev2.smpp, null);
@@ -48,6 +48,7 @@ test('email and WhatsApp match the exact sender', () => {
   assert.ok(!email('noreply@dev10.example.com'));
 
   assert.ok(isFromEnvironment({ channel: 'whatsapp', from: '+10000000001' }, dev1));
+  assert.ok(isFromEnvironment({ channel: 'whatsapp', from: '10000000001' }, dev1), 'Brevo sends digits only');
   assert.ok(!isFromEnvironment({ channel: 'whatsapp', from: '+100000000010' }, dev1));
   assert.ok(!isFromEnvironment({ channel: 'whatsapp', from: null }, dev1));
   assert.ok(!isFromEnvironment({ channel: 'whatsapp', from: '' }, dev2));

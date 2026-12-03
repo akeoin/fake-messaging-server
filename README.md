@@ -189,7 +189,7 @@ curl -s -X POST http://localhost:9090/whatsapp/send \
   -d '{"to":"+254700000000","body":"hello from test"}'
 ```
 
-Also accepts `POST /whatsapp` and `POST /v1/whatsapp/send`. At most 50 recipients per request; a `meta` object you send is stored as `meta.client`.
+Also accepts `POST /whatsapp` and `POST /v1/whatsapp/send`. Brevo's shape (`contactNumbers`, `senderNumber`, `templateId`) is accepted too, so a Brevo client can point its API URL here. At most 50 recipients per request; a `meta` object you send is stored as `meta.client`. The catcher has its own rate limit of 3000 requests/min per IP.
 
 ---
 
@@ -252,7 +252,7 @@ environment when:
 |---------|------------|
 | Email | Sender address is **exactly** `email` (case-insensitive) |
 | SMS | It arrived over that environment's own SMPP login (`smpp.systemId`) |
-| WhatsApp | Sender is **exactly** `whatsapp` (case-insensitive) |
+| WhatsApp | Sender is `whatsapp`, compared by digits (`+254 700…` matches `254700…`) |
 
 SMS are matched by login, not sender: message-service sends the SACCO's **sender ID** as
 `source_addr`, and several environments can share one. Point each environment's message-service

@@ -73,11 +73,25 @@ app.use(
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 
-// Global rate limit
+const isWhatsAppCatcher = (req) => req.method === 'POST' && req.path.startsWith('/whatsapp');
+
+// Global rate limit (not the WhatsApp catcher: message-service bulk sends go far past 300/min)
 app.use(
   rateLimit({
     windowMs: 60_000,
     max: 300,
+    skip: isWhatsAppCatcher,
+    standardHeaders: true,
+    legacyHeaders: false,
+  }),
+);
+
+// The WhatsApp catcher gets its own, higher per-IP limit (each request ≤ 50 recipients).
+app.use(
+  rateLimit({
+    windowMs: 60_000,
+    max: 3000,
+    skip: (req) => !isWhatsAppCatcher(req),
     standardHeaders: true,
     legacyHeaders: false,
   }),

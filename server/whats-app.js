@@ -18,7 +18,8 @@ const validateSend = (body) => {
     return { ok: false, error: 'JSON body required' };
   }
 
-  const rawTo = body.to ?? body.recipient ?? body.phone;
+  // contactNumbers / senderNumber: Brevo's shape, as message-service's Brevo provider sends it.
+  const rawTo = body.to ?? body.recipient ?? body.phone ?? body.contactNumbers;
   const toList = Array.isArray(rawTo)
     ? rawTo.map(asString).filter(Boolean)
     : rawTo
@@ -32,7 +33,7 @@ const validateSend = (body) => {
     return { ok: false, error: `at most ${MAX_RECIPIENTS} recipients per request` };
   }
 
-  const from = asString(body.from ?? body.sender ?? '');
+  const from = asString(body.from ?? body.sender ?? body.senderNumber ?? '');
   const text = asString(body.body ?? body.text ?? body.message ?? '');
   const template = asString(body.template ?? body.templateName ?? body.templateId ?? '');
   const params =
