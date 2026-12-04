@@ -220,6 +220,22 @@ of bodies, raw sources and attachments. Past either limit the oldest messages ar
 
 ### WhatsApp
 
+| Setting | Value |
+|---------|--------|
+| URL | `https://<tingg-domain>/whatsapp/send` (through Traefik; compose keeps port 9090 on localhost) |
+| Auth | `api-key: <WHATSAPP_API_KEY>` header, or `Authorization: Bearer <WHATSAPP_API_KEY>` |
+
+For message-service (Brevo provider):
+
+| message-service setting | Value |
+|---------|--------|
+| `BREVO_WHATSAPP_API_URL` | `https://<tingg-domain>/whatsapp/send` |
+| `BREVO_WHATSAPP_API_KEY` (stored as the Brevo credential's `apiKey`) | The same value as Tingg's `WHATSAPP_API_KEY` |
+| `BREVO_WHATSAPP_SENDER_NUMBER` | The environment's `whatsapp` number in `ENVIRONMENTS`, so its messages land in that environment |
+
+Generate a key with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
+and keep it out of the repo.
+
 ```bash
 curl -s -X POST http://localhost:9090/whatsapp/send \
   -H 'Content-Type: application/json' \
