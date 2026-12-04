@@ -46,3 +46,15 @@ test('deletes one message or what a filter matches, freeing its memory', () => {
   assert.strictEqual(store.remove(), 1);
   assert.strictEqual(store.bytesUsed(), 0);
 });
+
+test('addresses lists every distinct sender and recipient, sorted', () => {
+  store.remove();
+  store.push({ channel: 'email', from: 'Bob <b@example.com>', to: ['x@example.com', 'a@example.com'], body: '' });
+  store.push({ channel: 'email', from: 'a@example.com', to: 'x@example.com', body: '' });
+  store.push({ channel: 'sms', from: 'WAKANDI', to: '+254700000001', body: '' });
+  assert.deepStrictEqual(store.addresses(), {
+    from: ['a@example.com', 'b@example.com', 'wakandi'], // senders come back lowercased
+    to: ['+254700000001', 'a@example.com', 'x@example.com'],
+  });
+  store.remove();
+});

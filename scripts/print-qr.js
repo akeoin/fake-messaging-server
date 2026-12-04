@@ -1,6 +1,6 @@
 'use strict';
 
-/** Print this week's and next week's Authenticator key (derived from LOGIN_SECRET) as QR codes. */
+/** Print the current and next Authenticator key (derived from LOGIN_SECRET) as QR codes. */
 
 try {
   require('fs').accessSync(require('path').join(__dirname, '..', '.env'));
@@ -29,10 +29,20 @@ try {
 const qrcode = require('qrcode-terminal');
 const { enrollments } = require('../lib/auth');
 
-const { current, next } = enrollments();
-for (const [title, key] of [['This week', current], ['Next week', next]]) {
-  console.log(`\n${title}: valid ${key.validFrom} → ${key.validUntil}`);
-  console.log(key.otpauthUrl);
-  console.log(`Manual entry key: ${key.secret}`);
-  qrcode.generate(key.otpauthUrl, { small: true });
+if (process.argv.includes('--post')) {
+  require('../lib/teams-qr')
+    .postKeys()
+    .then(() => console.log('Posted the current and next key to Teams'))
+    .catch((err) => {
+      console.error(err.message);
+      process.exit(1);
+    });
+} else {
+  const { current, next } = enrollments();
+  for (const [title, key] of [['Current key', current], ['Next key', next]]) {
+    console.log(`\n${title}: valid ${key.validFrom} → ${key.validUntil}`);
+    console.log(key.otpauthUrl);
+    console.log(`Manual entry key: ${key.secret}`);
+    qrcode.generate(key.otpauthUrl, { small: true });
+  }
 }

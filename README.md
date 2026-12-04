@@ -87,18 +87,20 @@ Published ports: **9090** (HTTP/UI), **2525** (SMTP), **2775** (SMPP).
 
 ## Authentication (TOTP)
 
-All inbox users share **one** Authenticator key, and that key **rotates every week**.
+All inbox users share **one** Authenticator key, and that key **rotates every 15 days**
+(`TOTP_ROTATION_DAYS`, whole days, at least 4).
 
-`LOGIN_SECRET` is a master secret that nobody scans. Each week's key is derived from it
-(HMAC-SHA256 of the week number), so rotation needs no storage, survives restarts, and is
-identical across instances.
+`LOGIN_SECRET` is a master secret that nobody scans. Each period's key is derived from it
+(HMAC-SHA256 of the period length and number), so rotation needs no storage, survives restarts,
+and is identical across instances.
 
 | | |
 |---|---|
-| Switch time | Every **Monday 00:00 UTC** |
-| Old keys | Stop working **at the switch**: last week's QR is rejected from Monday 00:00 UTC |
+| Switch time | **00:00 UTC** every `TOTP_ROTATION_DAYS` days, counted from Monday 1970-01-05 (14 keeps every switch on a Monday) |
+| Old keys | Stop working **at the switch**: the previous QR is rejected from that moment |
 | Sessions | Tied to the key used to sign in; they end at the switch too (refresh can't extend them) |
-| Next key | Someone with server access runs `npm run qr` before Monday and shares next week's QR with the team |
+| Next key | Posted to Teams 3 days before the switch (below), or someone with server access runs `npm run qr` and shares it |
+| Changing the period | Starts new keys at once: everyone re-enrolls and signs in again |
 
 ### 1. Generate secrets
 
@@ -124,9 +126,15 @@ npm run qr
 # Docker: docker compose run --rm tingg node scripts/print-qr.js
 ```
 
-Prints this week's and next week's key (QR, `otpauth://…` URL and manual-entry key). Share
-next week's with the team before Monday; they scan it into Google Authenticator, 1Password,
+Prints the current and next key with their dates (QR, `otpauth://…` URL and manual-entry
+key). Share the next one with the team before it starts; they scan it into Google Authenticator, 1Password,
 Authy, etc.
+
+To share it automatically, create a Teams Workflows webhook (in the channel: **⋯ → Workflows →
+Send webhook alerts to a channel**) and set its URL as `QR_TEAMS_WEBHOOK_URL`. The server then
+posts both keys (QR images + manual-entry keys) at **09:00 UTC, 3 days before each switch**; `npm run qr:post`
+posts them right away. Use a private channel: anyone who can read it can log in. The timer runs
+inside the server, so a post is missed if it is down at that moment, and every replica posts.
 
 Entries are labelled with their start date, e.g. `Tingg: devs 2026-12-07` (`TOTP_ISSUER` /
 `TOTP_LABEL`). Delete old ones once they expire.
@@ -135,7 +143,7 @@ Entries are labelled with their start date, e.g. `Tingg: devs 2026-12-07` (`TOTP
 
 1. UI prompts for a 6-digit code  
 2. `POST /auth/login` with `{ "code": "123456" }`  
-3. Server verifies TOTP against this week's key only (`TOTP_WINDOW`, default ±1 × 30s)  
+3. Server verifies TOTP against the current key only (`TOTP_WINDOW`, default ±1 × 30s)  
 4. Sets **httpOnly** cookies: `access_token` (1h), `refresh_token` (7d, capped by the key's expiry)
 
 Protected routes accept the access cookie **or** `Authorization: Bearer <access_token>`.
@@ -143,7 +151,7 @@ Protected routes accept the access cookie **or** `Authorization: Bearer <access_
 Guessing protection: 20 login attempts/min per IP, plus **50 failed logins per 15 min across all
 clients** (the code is shared, and `X-Forwarded-For` can be forged if port 9090 is reached
 without the proxy — docker-compose binds it to localhost for that reason). Tokens never outlive
-the weekly key: they expire at Monday 00:00 UTC at the latest. The server refuses to start with
+their key: they expire at the next switch at the latest. The server refuses to start with
 the `.env.example` placeholders, a previously published `LOGIN_SECRET`, or a `JWT_SECRET`
 shorter than 32 characters.
 
@@ -260,7 +268,7 @@ Also accepts `POST /whatsapp` and `POST /v1/whatsapp/send`. Brevo's shape (`cont
 | `CORS_ORIGINS` | `https://tingg.example.com` |
 | `COOKIE_SECURE` | `true` |
 | `JWT_SECRET` | long random |
-| `LOGIN_SECRET` | master secret weekly TOTP keys are derived from |
+| `LOGIN_SECRET` | master secret the rotating TOTP keys are derived from |
 | `DOMAIN` | hostname for compose Traefik `Host()` |
 
 `docker-compose.yml` includes Traefik labels (`Host()`, TLS, forwarded proto). The app trusts `X-Forwarded-*` so Secure cookies work behind the proxy.
@@ -280,20 +288,30 @@ See [`.env.example`](.env.example). **Required:** `JWT_SECRET`, `LOGIN_SECRET`.
 | `SMPP_PASSWORD` | `test` | SMPP bind |
 | `SMTP_USERNAME` / `SMTP_PASSWORD` | — | Shared SMTP login (set both). With this or any environment `smtp` login set, SMTP rejects mail sent without a valid login |
 | `WHATSAPP_API_KEY` | — | Key the WhatsApp catcher requires (required in production) |
-| `MAX_MESSAGES` | `2000` | In-memory ring buffer |
+| `MAX_MESSAGES` | `5000` | In-memory ring buffer |
 | `SERVE_UI` | `true` | Serve `ui/dist` from Express |
 | `PUBLIC_URL` | — | Public HTTPS origin |
 | `CORS_ORIGINS` | localhost list | Credentialed CORS allowlist |
 | `COOKIE_SECURE` | `false` | `true` on HTTPS |
 | `TOTP_WINDOW` | `1` | ±30s clock skew |
+| `TOTP_ROTATION_DAYS` | `15` | Days each Authenticator key lasts (whole, ≥ 4); changing it starts new keys |
 | `TOTP_ISSUER` | `Tingg` | Authenticator issuer |
 | `TOTP_LABEL` | `devs` | Authenticator account label |
+| `QR_TEAMS_WEBHOOK_URL` | — | Teams Workflows webhook; set = post keys 3 days before each switch (secret) |
 | `JWT_ACCESS_EXPIRES` | `1h` | Access cookie TTL |
 | `JWT_REFRESH_EXPIRES` | `7d` | Refresh cookie TTL |
 | `STORE_MAX_MB` | `300` | In-memory budget for stored messages; oldest evicted first |
 | `ENVIRONMENTS` | — | JSON list of dev environments for the inbox filter (below) |
 
 ### Environment filter
+
+`ENVIRONMENTS` is optional. Without it, anyone can still group messages in the inbox: fill in any
+of the header search, **From** and **To** (they suggest every sender and recipient seen), click
+the bookmark at the end of the search box and name it. The **Saved** dropdown in front of the
+search brings it back; the bin icon deletes it. Saved filters are kept in that browser only (not
+shared). The environment dropdown only appears when `ENVIRONMENTS` is set. What saved filters
+can't do is tell SMS apart: all SMS share one
+sender ID, so splitting SMS per environment needs each environment's own SMPP login below.
 
 Set `ENVIRONMENTS` to one line of JSON describing each dev environment:
 
@@ -342,6 +360,7 @@ server/http.js         API + static UI
 server/whats-app.js    WhatsApp HTTP catcher
 api/                   Auth, messages, SSE
 lib/auth.js            TOTP + JWT cookies
+lib/teams-qr.js        Authenticator key post to Teams before each switch
 ui/                    React inbox (Vite)
 Dockerfile             Multi-stage: build UI + one runtime image
 docker-compose.yml     Ports + Traefik domain labels

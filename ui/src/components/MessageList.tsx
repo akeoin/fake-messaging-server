@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
-import { SenderAvatar, parseFrom } from './SenderAvatar'
+import { ChannelIcon, channelLabel } from './ChannelIcon'
+import { parseFrom } from './SenderAvatar'
 import type { Message } from '../lib/api'
 
 type Props = {
@@ -18,15 +19,13 @@ function preview(m: Message) {
   return '(empty)'
 }
 
+/** Time for today's messages, date otherwise; the full timestamp is in the tooltip. */
 function formatTime(iso: string) {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  return d.toDateString() === new Date().toDateString()
+    ? d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
 export function MessageList({
@@ -83,22 +82,32 @@ export function MessageList({
               role="option"
               aria-selected={selected}
               onClick={() => onSelect(m.id)}
-              className={`flex w-full gap-3 border-b border-line px-4 py-3.5 text-left transition-colors ${
+              className={`flex w-full gap-2.5 border-b border-line px-3 py-2 text-left ${
                 selected ? 'row-selected' : 'bg-panel hover:bg-paper'
               }`}
             >
-              <SenderAvatar from={m.from} channel={m.channel} size="sm" />
+              <span title={channelLabel(m.channel)} className="pt-[3px]">
+                <ChannelIcon channel={m.channel} size={14} />
+              </span>
               <span className="min-w-0 flex-1">
-                <span className="flex items-baseline justify-between gap-2">
-                  <span className="truncate text-sm font-semibold text-ink">{name}</span>
-                  <span className="shrink-0 text-xs text-mute tabular-nums">
-                    {formatTime(m.receivedAt)}
+                <span className="flex items-baseline gap-1.5">
+                  <span className="shrink-0 truncate text-[13px] font-medium text-ink max-w-[60%]">
+                    {name}
                   </span>
+                  {m.to?.length ? (
+                    <span className="min-w-0 flex-1 truncate text-xs text-mute">→ {m.to.join(', ')}</span>
+                  ) : (
+                    <span className="flex-1" />
+                  )}
+                  <time
+                    dateTime={m.receivedAt}
+                    title={new Date(m.receivedAt).toLocaleString()}
+                    className="shrink-0 text-[11px] text-mute tabular-nums"
+                  >
+                    {formatTime(m.receivedAt)}
+                  </time>
                 </span>
-                <span className="mt-0.5 block truncate text-xs text-mute">
-                  {m.to?.length ? m.to.join(', ') : '—'}
-                </span>
-                <span className="mt-1 block truncate text-sm text-ink/75">{preview(m)}</span>
+                <span className="block truncate text-[13px] text-mute">{preview(m)}</span>
               </span>
             </button>
           </li>

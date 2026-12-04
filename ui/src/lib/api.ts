@@ -26,8 +26,8 @@ export type MessageListResponse = {
   offset: number
 }
 
-/** Inbox source filter options: configured environments + senders in none of them. */
-export type SourceOptions = { environments: string[]; senders: string[] }
+/** Inbox filter options: environment names and From / To suggestions. */
+export type SourceOptions = { environments: string[]; from: string[]; to: string[] }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {

@@ -18,11 +18,11 @@ const listMessages = (req, res) => {
   return res.json(store.list({ ...filters, limit: req.query.limit, offset: req.query.offset }));
 };
 
-/** Filter options: environment names (their logins stay server-side) and unassigned senders. */
+/** Filter options: environment names (their logins stay server-side) and From / To suggestions. */
 const listEnvironments = (_req, res) => {
   res.json({
     environments: config.environments.map((e) => e.name),
-    senders: store.unassignedSenders(),
+    ...store.addresses(),
   });
 };
 

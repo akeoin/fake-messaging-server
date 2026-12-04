@@ -18,6 +18,7 @@
     "dev:ui": "npm run dev --prefix ui",
     "build:ui": "npm run build --prefix ui",
     "qr": "node scripts/print-qr.js",
+    "qr:post": "node scripts/print-qr.js --post",
     "test": "node --test",
     "seed": "node scripts/seed.js"
   },

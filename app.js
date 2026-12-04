@@ -42,6 +42,7 @@ const { startSmpp } = require('./server/smpp');
 const { startSmtp } = require('./server/smtp');
 const { startHttp } = require('./server/http');
 const { assertSecrets } = require('./lib/auth');
+const { startQrPoster } = require('./lib/teams-qr');
 const { requireWhatsAppKey } = require('./server/whats-app');
 const config = require('./lib/config');
 
@@ -146,3 +147,4 @@ console.log(
 startSmpp();
 startSmtp();
 startHttp(app);
+startQrPoster();

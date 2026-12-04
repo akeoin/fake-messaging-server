@@ -1,7 +1,7 @@
 import { LogOut, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FilterBar } from '../components/FilterBar'
+import { FilterBar, SearchBar } from '../components/FilterBar'
 import { MessageList } from '../components/MessageList'
 import { MessagePane } from '../components/MessagePane'
 import { SplitPane } from '../components/SplitPane'
@@ -24,7 +24,11 @@ export function InboxPage() {
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [live, setLive] = useState(false)
-  const [sources, setSources] = useState<SourceOptions>({ environments: [], senders: [] })
+  const [sources, setSources] = useState<SourceOptions>({
+    environments: [],
+    from: [],
+    to: [],
+  })
   const offsetRef = useRef(0)
   const loadingMoreRef = useRef(false)
   /** Set while a filter is active: live messages then reload the filtered list. */
@@ -49,7 +53,6 @@ export function InboxPage() {
       to: debounced.to.trim() || undefined,
       q: debounced.q.trim() || undefined,
       env: debounced.source.startsWith('env:') ? debounced.source.slice(4) : undefined,
-      sender: debounced.source.startsWith('sender:') ? debounced.source.slice(7) : undefined,
     }),
     [debounced],
   )
@@ -222,10 +225,14 @@ export function InboxPage() {
 
   return (
     <div className="flex h-full flex-col bg-paper">
-      <header className="flex items-center gap-3 border-b border-line bg-header px-4 py-2.5">
-        <TinggMark className="h-8 text-ink" />
+      <header className="flex items-center gap-3 border-b border-line bg-header px-3 py-1.5">
+        <TinggMark className="h-7 shrink-0 text-ink" />
 
-        <div className="ml-auto flex items-center gap-3">
+        <div className="mx-auto w-full max-w-xl">
+          <SearchBar value={filters} onChange={setFilters} />
+        </div>
+
+        <div className="flex shrink-0 items-center gap-3">
           <span
             className="inline-flex items-center gap-2 text-xs text-mute"
             title={live ? 'Live updates connected' : 'Live updates disconnected'}
@@ -248,7 +255,7 @@ export function InboxPage() {
           <button
             type="button"
             onClick={() => void logout()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-mute hover:bg-accent-soft hover:text-ink"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] text-mute hover:bg-paper hover:text-ink"
           >
             <LogOut size={16} strokeWidth={1.75} />
             Sign out
@@ -287,25 +294,23 @@ export function InboxPage() {
                 />
               )}
             </div>
-            <footer className="shrink-0 border-t border-line bg-panel px-4 py-2.5">
+            <footer className="shrink-0 border-t border-line bg-panel px-3 py-1.5">
               <div className="flex items-baseline justify-between gap-3">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-mute">
-                  Messages
-                </span>
                 <button
                   type="button"
                   onClick={clearShown}
                   // Not while the list is catching up with a filter change: the count would be stale.
                   disabled={!total || loading || filters !== debounced}
                   title={filtered ? 'Delete the messages matching the filter' : 'Delete every message'}
-                  className="mr-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-mute hover:bg-danger-soft hover:text-danger disabled:pointer-events-none disabled:opacity-40"
+                  className="-ml-1.5 mr-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-mute hover:bg-danger-soft hover:text-danger disabled:pointer-events-none disabled:opacity-40"
                 >
                   <Trash2 size={13} strokeWidth={1.75} />
                   {filtered ? 'Clear filtered' : 'Clear inbox'}
                 </button>
-                <span className="font-sans text-sm font-semibold tabular-nums text-ink">
-                  {messages.length.toLocaleString()}
-                  <span className="font-normal text-mute"> / {total.toLocaleString()}</span>
+                <span className="text-xs tabular-nums text-mute">
+                  {messages.length < total
+                    ? `${messages.length.toLocaleString()} of ${total.toLocaleString()}`
+                    : `${total.toLocaleString()} ${total === 1 ? 'message' : 'messages'}`}
                 </span>
               </div>
             </footer>
