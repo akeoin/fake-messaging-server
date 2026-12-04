@@ -150,6 +150,7 @@ const startSmpp = () => {
 
     session.on('unbind', (pdu) => {
       info('smpp', 'unbind', { system_id: systemId });
+      bound = false; // nothing is accepted after unbind, even before the socket is gone
       session.send(pdu.response());
       shut();
     });
