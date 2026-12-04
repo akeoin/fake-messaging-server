@@ -36,6 +36,8 @@ const startSmtp = () => {
     allowInsecureAuth: true,
     disabledCommands: ['STARTTLS'],
     logger: false,
+    // No reverse DNS per connection: nothing uses the hostname, and the lookup delays onConnect.
+    disableReverseLookup: true,
     banner: 'fake-messaging SMTP',
     size: MAX_EMAIL_BYTES,
     // Idle connections are dropped quickly so they can't be used to hold slots.
@@ -44,13 +46,7 @@ const startSmtp = () => {
     onConnect(session, callback) {
       const ip = session.remoteAddress;
       if (failedLogins.blocked(ip)) return callback(refuse('Too many failed logins, try later'));
-      if (loginRequired) {
-        setTimeout(() => {
-          for (const connection of server.connections) {
-            if (connection.session.id === session.id && !connection.session.user) connection.close();
-          }
-        }, LOGIN_DEADLINE_MS).unref();
-      }
+      session.tinggConnectedAt = Date.now();
       info('smtp', 'client connected', {
         remote: session.remoteAddress,
       });
@@ -172,6 +168,17 @@ const startSmtp = () => {
       });
     },
   });
+
+  // One sweep a second (not a timer per connection) closes connections past the login deadline.
+  if (loginRequired) {
+    setInterval(() => {
+      const cutoff = Date.now() - LOGIN_DEADLINE_MS;
+      for (const connection of server.connections) {
+        const { user, tinggConnectedAt } = connection.session;
+        if (!user && tinggConnectedAt < cutoff) connection.close();
+      }
+    }, 1000).unref();
+  }
 
   server.on('error', (err) => {
     warn('smtp', 'server error', { error: err?.message || String(err) });
