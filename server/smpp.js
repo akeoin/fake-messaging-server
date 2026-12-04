@@ -101,14 +101,20 @@ const sendReceipt = (systemId, { messageId, from, to, text, delivered, submitted
     warn('smpp', 'delivery receipt dropped: no receiver bound', { system_id: systemId, messageId });
     return;
   }
-  session.deliver_sm({
-    source_addr: to,
-    destination_addr: from,
-    esm_class: smpp.ESM_CLASS.MC_DELIVERY_RECEIPT,
-    short_message: receiptText({ messageId, delivered, submittedAt, doneAt: new Date(), text }),
-    receipted_message_id: messageId,
-    message_state: delivered ? 2 : 5, // DELIVERED : UNDELIVERABLE
-  });
+  // Runs in a timer: a throw here would crash the whole server.
+  try {
+    session.deliver_sm({
+      source_addr: to,
+      destination_addr: from,
+      esm_class: smpp.ESM_CLASS.MC_DELIVERY_RECEIPT,
+      short_message: receiptText({ messageId, delivered, submittedAt, doneAt: new Date(), text }),
+      receipted_message_id: messageId,
+      message_state: delivered ? 2 : 5, // DELIVERED : UNDELIVERABLE
+    });
+  } catch (err) {
+    warn('smpp', 'delivery receipt failed', { messageId, error: err?.message });
+    return;
+  }
   info('smpp', 'delivery receipt sent', { messageId, to: mask(to), delivered });
 };
 

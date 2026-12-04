@@ -7,7 +7,7 @@ const assert = require('node:assert');
 const smpp = require('smpp');
 const store = require('../lib/store');
 const { startSmpp } = require('../server/smpp');
-const { tooLong, updateSettings } = require('../lib/smpp-realism');
+const { tooLong, updateSettings, receiptText } = require('../lib/smpp-realism');
 
 test('single-SMS limits: 160 GSM septets, 70 UCS-2 characters, UDH included', () => {
   assert.ok(!tooLong(0, { message: 'x'.repeat(160) }));
@@ -17,6 +17,13 @@ test('single-SMS limits: 160 GSM septets, 70 UCS-2 characters, UDH included', ()
   const udh = [Buffer.from([0x00, 0x03, 1, 2, 1])];
   assert.ok(!tooLong(0, { message: 'x'.repeat(153), udh }));
   assert.ok(tooLong(0, { message: 'x'.repeat(154), udh }));
+});
+
+test('receipt text stays ASCII whatever the SMS held', () => {
+  const now = new Date();
+  const text = receiptText({ messageId: '1', delivered: true, submittedAt: now, doneAt: now, text: 'Karibu 😀 êêêêêêêêêêêê' });
+  assert.match(text, /^[ -~]+$/);
+  assert.match(text, /text:Karibu \? \?{11}$/, 'first 20 characters');
 });
 
 test('settings updates are validated', () => {
