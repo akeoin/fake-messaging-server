@@ -29,6 +29,9 @@ export type MessageListResponse = {
 /** Inbox filter options: environment names and From / To suggestions. */
 export type SourceOptions = { environments: string[]; from: string[]; to: string[] }
 
+/** SMPP realism: answer like a real SMSC. One setting for the whole server, reset on restart. */
+export type SmppSettings = { enabled: boolean; maxTps: number; undeliverable: string[] }
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     credentials: 'include',
@@ -74,6 +77,9 @@ export const api = {
     request<{ deleted: number }>(`/messages${query(params)}`, { method: 'DELETE' }),
   deleteMessage: (id: string) =>
     request<void>(`/messages/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  smppSettings: () => request<SmppSettings>('/settings/smpp'),
+  saveSmppSettings: (settings: SmppSettings) =>
+    request<SmppSettings>('/settings/smpp', { method: 'PUT', body: JSON.stringify(settings) }),
 }
 
 function query(params: Record<string, string | undefined>) {
