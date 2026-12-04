@@ -4,6 +4,13 @@ const smpp = require('smpp');
 const config = require('../lib/config');
 const store = require('../lib/store');
 const { info, warn, mask } = require('../lib/log');
+const { createConnectionLimiter, createFailureLimiter } = require('../lib/limits');
+
+// One client must not exhaust sockets or guess passwords forever.
+const connections = createConnectionLimiter({ perIp: 10, total: 200 });
+const failedBinds = createFailureLimiter({ max: 10, windowMs: 15 * 60_000 });
+/** A session that hasn't bound by then is closed. */
+const BIND_TIMEOUT_MS = 10_000;
 
 const extractText = (shortMessage) => {
   if (shortMessage == null) return '';
@@ -20,8 +27,29 @@ const startSmpp = () => {
     let bound = false;
     let systemId = null;
 
+    // A parse error leaves the smpp session unable to read: drop it rather than hold its slot.
     session.on('error', (err) => {
       warn('smpp', 'session error', { error: err?.message || String(err) });
+      session.destroy();
+    });
+    /** close() only half-closes; a client that never closes its side would keep the slot. */
+    const shut = () => {
+      session.close();
+      setTimeout(() => session.destroy(), 5_000).unref();
+    };
+
+    const ip = session.socket?.remoteAddress || 'unknown';
+    if (failedBinds.blocked(ip) || !connections.tryOpen(ip)) {
+      warn('smpp', 'connection refused', { remote: ip });
+      session.socket.destroy();
+      return;
+    }
+    const bindTimer = setTimeout(() => {
+      if (!bound) session.destroy();
+    }, BIND_TIMEOUT_MS);
+    session.on('close', () => {
+      clearTimeout(bindTimer);
+      connections.close(ip);
     });
 
     const handleBind = (pdu) => {
@@ -34,7 +62,7 @@ const startSmpp = () => {
         session.send(
           pdu.response({ command_status: smpp.ESME_RINVSYSID }),
         );
-        session.close();
+        shut();
         return;
       }
 
@@ -44,11 +72,12 @@ const startSmpp = () => {
           (env) => env.smpp?.systemId === id && env.smpp.password === password,
         );
       if (!validLogin) {
+        failedBinds.fail(ip);
         warn('smpp', 'bind rejected: bad credentials', { system_id: id });
         session.send(
           pdu.response({ command_status: smpp.ESME_RINVPASWD }),
         );
-        session.close();
+        shut();
         return;
       }
 
@@ -122,13 +151,9 @@ const startSmpp = () => {
     session.on('unbind', (pdu) => {
       info('smpp', 'unbind', { system_id: systemId });
       session.send(pdu.response());
-      session.close();
+      shut();
     });
   });
-
-  if (config.smppPassword === 'test') {
-    warn('smpp', 'SMPP_PASSWORD is the public default "test": anyone who can reach this port can send SMS into the inbox. Set SMPP_PASSWORD or use per-environment logins.');
-  }
 
   server.listen(config.smppPort, () => {
     info('smpp', `listening on :${config.smppPort}`, {

@@ -5,6 +5,15 @@ const { simpleParser } = require('mailparser');
 const config = require('../lib/config');
 const store = require('../lib/store');
 const { info, warn, mask } = require('../lib/log');
+const { createConnectionLimiter, createFailureLimiter } = require('../lib/limits');
+
+// One client must not hold every slot (421 for everyone else) or guess passwords forever.
+// 50 per IP: message-service opens a connection per recipient during bulk sends.
+const MAX_CLIENTS = 100;
+const connections = createConnectionLimiter({ perIp: 50, total: MAX_CLIENTS });
+const failedLogins = createFailureLimiter({ max: 10, windowMs: 15 * 60_000 });
+
+const refuse = (message) => Object.assign(new Error(message), { responseCode: 421 });
 
 /** Larger emails are refused (552) so one sender can't exhaust memory. */
 const MAX_EMAIL_BYTES = 25 * 1024 * 1024;
@@ -17,7 +26,7 @@ const validLogin = (username, password) =>
   );
 
 /** With any SMTP login configured, unauthenticated mail is refused; otherwise SMTP stays open. */
-const loginRequired = Boolean(config.smtpUsername) || config.environments.some((env) => env.smtp);
+const loginRequired = config.smtpLoginRequired;
 
 const startSmtp = () => {
   const server = new SMTPServer({
@@ -30,21 +39,37 @@ const startSmtp = () => {
     banner: 'fake-messaging SMTP',
     size: MAX_EMAIL_BYTES,
     // Each connection may buffer up to MAX_EMAIL_BYTES: cap concurrent senders.
-    maxClients: 10,
+    maxClients: MAX_CLIENTS,
+    // Idle connections are dropped quickly so they can't be used to hold slots.
+    socketTimeout: 30_000,
 
     onConnect(session, callback) {
+      const ip = session.remoteAddress;
+      if (failedLogins.blocked(ip)) return callback(refuse('Too many failed logins, try later'));
+      if (!connections.tryOpen(ip)) return callback(refuse('Too many connections from your address'));
+      session.tinggCounted = true;
       info('smtp', 'client connected', {
         remote: session.remoteAddress,
       });
       callback();
     },
 
+    onClose(session) {
+      if (session.tinggCounted) connections.close(session.remoteAddress);
+    },
+
     onAuth(auth, session, callback) {
+      // Checked here too, not only on connect: AUTH can be retried on one open connection.
+      // 421 makes smtp-server close it.
+      if (failedLogins.blocked(session.remoteAddress)) {
+        return callback(refuse('Too many failed logins, try later'));
+      }
       if (!loginRequired) {
         // No SMTP logins configured: accept anything (local testing).
         return callback(null, { user: auth.username || 'anonymous' });
       }
       if (!validLogin(auth.username, auth.password)) {
+        failedLogins.fail(session.remoteAddress);
         warn('smtp', 'auth rejected', { username: auth.username });
         return callback(new Error('Invalid username or password'));
       }

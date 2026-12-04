@@ -102,7 +102,10 @@ const sendSms = (login, from, to, text) =>
 const sendWhatsApp = async (from, to, text) => {
   const res = await fetch(`http://${host}:${httpPort}/whatsapp/send`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(process.env.WHATSAPP_API_KEY ? { 'api-key': process.env.WHATSAPP_API_KEY } : {}),
+    },
     body: JSON.stringify({ from, to, text }),
   });
   if (!res.ok) throw new Error(`WhatsApp: HTTP ${res.status}`);

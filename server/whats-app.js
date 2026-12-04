@@ -5,6 +5,8 @@
  * Left open so external tools can push without browser cookies.
  */
 
+const crypto = require('crypto');
+const config = require('../lib/config');
 const store = require('../lib/store');
 const { info, warn, mask } = require('../lib/log');
 
@@ -93,8 +95,23 @@ const acceptWhatsApp = (req, res) => {
   });
 };
 
+const sha256 = (value) => crypto.createHash('sha256').update(String(value)).digest();
+
+/**
+ * With WHATSAPP_API_KEY set, the catcher needs it as `api-key` (what message-service's Brevo
+ * provider sends) or `Authorization: Bearer`. Mounted before body parsing in app.js, so
+ * unauthenticated requests are refused before any JSON is read.
+ */
+const requireWhatsAppKey = (req, res, next) => {
+  if (!config.whatsappApiKey) return next();
+  const bearer = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const given = req.get('api-key') || bearer;
+  if (given && crypto.timingSafeEqual(sha256(given), sha256(config.whatsappApiKey))) return next();
+  return res.status(401).json({ error: 'invalid or missing api-key' });
+};
+
 const mountWhatsAppRoutes = (app) => {
   app.post(['/whatsapp/send', '/whatsapp', '/v1/whatsapp/send'], acceptWhatsApp);
 };
 
-module.exports = { mountWhatsAppRoutes, acceptWhatsApp };
+module.exports = { mountWhatsAppRoutes, acceptWhatsApp, requireWhatsAppKey };

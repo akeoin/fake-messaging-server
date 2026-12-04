@@ -163,13 +163,29 @@ shorter than 32 characters.
 | `GET` | `/messages/:id` | Access | One message |
 | `GET` | `/messages/:id/raw` | Access | Email source as plain text (Raw tab, `.eml` download) |
 | `GET` | `/messages/:id/attachments/:index` | Access | Download one attachment (`meta.attachments[index]`) |
-| `DELETE` | `/messages` | Access | Clear inbox |
+| `DELETE` | `/messages` | Access | Delete what the `GET /messages` filters match (`?env=dev1` clears dev1); no filter clears the inbox. Returns `{ deleted }` |
+| `DELETE` | `/messages/:id` | Access | Delete one message |
 | `GET` | `/events/messages` | Access | SSE live push |
 | `POST` | `/whatsapp/send` | — | WhatsApp catcher |
 
 Live updates: `GET /events/messages` (SSE). The UI uses `EventSource` with credentials — no polling.
 
 Security: **Helmet** headers, `trust proxy` for Traefik/Coolify, rate limit **300/min** global and **20/min** on `/auth/login`.
+
+The catchers are guarded too, so one client can't take Tingg down or guess its passwords:
+
+| Catcher | Guard |
+|---------|-------|
+| SMTP | 50 open connections per IP (100 total); after 10 failed logins an IP is refused for 15 min, including on connections already open |
+| SMPP | 10 open connections per IP (200 total); a connection that doesn't bind in 10 s is closed; after 10 failed binds an IP is refused for 15 min |
+| WhatsApp | needs `WHATSAPP_API_KEY` (`api-key` header or `Authorization: Bearer`); 3000 requests/min per IP, wrong keys included |
+
+"Per IP" means per IPv4 address or per IPv6 /64. Clients that share an outbound IP (several
+dev environments behind one NAT, or a TCP proxy in front of Tingg) share these limits: 10 wrong
+passwords from one of them lock all of them out for 15 minutes.
+
+With `NODE_ENV=production` Tingg refuses to start while any catcher is open: `SMPP_PASSWORD` left at
+`test`, no SMTP login, or no `WHATSAPP_API_KEY`. Outside production it prints a warning instead.
 
 ---
 
@@ -199,7 +215,7 @@ of bodies, raw sources and attachments. Past either limit the oldest messages ar
 |---------|--------|
 | Host | Docker host / service name |
 | Port | `2525` |
-| Auth | Optional (any user/password accepted) |
+| Auth | `SMTP_USERNAME` / `SMTP_PASSWORD` or an environment `smtp` login (required in production) |
 | TLS | Off (`STARTTLS` disabled) |
 
 ### WhatsApp
@@ -207,10 +223,11 @@ of bodies, raw sources and attachments. Past either limit the oldest messages ar
 ```bash
 curl -s -X POST http://localhost:9090/whatsapp/send \
   -H 'Content-Type: application/json' \
+  -H "api-key: $WHATSAPP_API_KEY" \
   -d '{"to":"+254700000000","body":"hello from test"}'
 ```
 
-Also accepts `POST /whatsapp` and `POST /v1/whatsapp/send`. Brevo's shape (`contactNumbers`, `senderNumber`, `templateId`) is accepted too, so a Brevo client can point its API URL here. At most 50 recipients per request; a `meta` object you send is stored as `meta.client`. The catcher has its own rate limit of 3000 requests/min per IP.
+Also accepts `POST /whatsapp` and `POST /v1/whatsapp/send`. Brevo's shape (`contactNumbers`, `senderNumber`, `templateId`) is accepted too, so a Brevo client can point its API URL here; its API key must equal `WHATSAPP_API_KEY`. At most 50 recipients per request; a `meta` object you send is stored as `meta.client`. The catcher has its own rate limit of 3000 requests/min per IP.
 
 ---
 
@@ -246,6 +263,7 @@ See [`.env.example`](.env.example). **Required:** `JWT_SECRET`, `LOGIN_SECRET`.
 | `SMPP_SYSTEM_ID` | `test` | SMPP bind |
 | `SMPP_PASSWORD` | `test` | SMPP bind |
 | `SMTP_USERNAME` / `SMTP_PASSWORD` | — | Shared SMTP login (set both). With this or any environment `smtp` login set, SMTP rejects mail sent without a valid login |
+| `WHATSAPP_API_KEY` | — | Key the WhatsApp catcher requires (required in production) |
 | `MAX_MESSAGES` | `2000` | In-memory ring buffer |
 | `SERVE_UI` | `true` | Serve `ui/dist` from Express |
 | `PUBLIC_URL` | — | Public HTTPS origin |

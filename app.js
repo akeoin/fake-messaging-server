@@ -42,9 +42,17 @@ const { startSmpp } = require('./server/smpp');
 const { startSmtp } = require('./server/smtp');
 const { startHttp } = require('./server/http');
 const { assertSecrets } = require('./lib/auth');
+const { requireWhatsAppKey } = require('./server/whats-app');
 const config = require('./lib/config');
 
 assertSecrets();
+
+// Every catcher must need credentials in production; locally they may stay open (warned).
+const openCatchers = config.openCatchers();
+if (openCatchers.length && process.env.NODE_ENV === 'production') {
+  throw new Error(`refusing to start, open catchers:\n  - ${openCatchers.join('\n  - ')}`);
+}
+openCatchers.forEach((problem) => console.warn(`[warn] open catcher: ${problem}`));
 
 const app = express();
 
@@ -70,10 +78,24 @@ app.use(
     credentials: true,
   }),
 );
+const isWhatsAppCatcher = (req) =>
+  req.method === 'POST' && (req.path.startsWith('/whatsapp') || req.path.startsWith('/v1/whatsapp'));
+
+// The WhatsApp catcher gets its own, higher per-IP limit (each request ≤ 50 recipients).
+// Before the key check, so wrong keys are limited too.
+app.use(
+  rateLimit({
+    windowMs: 60_000,
+    max: 3000,
+    skip: (req) => !isWhatsAppCatcher(req),
+    standardHeaders: true,
+    legacyHeaders: false,
+  }),
+);
+// WhatsApp catcher key is checked before any body is parsed.
+app.use(['/whatsapp', '/v1/whatsapp'], requireWhatsAppKey);
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
-
-const isWhatsAppCatcher = (req) => req.method === 'POST' && req.path.startsWith('/whatsapp');
 
 // Global rate limit (not the WhatsApp catcher: message-service bulk sends go far past 300/min)
 app.use(
@@ -86,16 +108,6 @@ app.use(
   }),
 );
 
-// The WhatsApp catcher gets its own, higher per-IP limit (each request ≤ 50 recipients).
-app.use(
-  rateLimit({
-    windowMs: 60_000,
-    max: 3000,
-    skip: (req) => !isWhatsAppCatcher(req),
-    standardHeaders: true,
-    legacyHeaders: false,
-  }),
-);
 
 // Tighter limit on PIN login
 app.use(
