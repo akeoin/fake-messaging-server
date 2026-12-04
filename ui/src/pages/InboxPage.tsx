@@ -1,4 +1,4 @@
-import { LogOut } from 'lucide-react'
+import { LogOut, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FilterBar } from '../components/FilterBar'
@@ -43,9 +43,11 @@ export function InboxPage() {
 
   const queryBase = useMemo(
     () => ({
-      from: debounced.from || undefined,
-      to: debounced.to || undefined,
-      q: debounced.q || undefined,
+      // Trimmed like the server does: a blank search must not count as a filter, or
+      // "Clear filtered" would clear the whole inbox.
+      from: debounced.from.trim() || undefined,
+      to: debounced.to.trim() || undefined,
+      q: debounced.q.trim() || undefined,
       env: debounced.source.startsWith('env:') ? debounced.source.slice(4) : undefined,
       sender: debounced.source.startsWith('sender:') ? debounced.source.slice(7) : undefined,
     }),
@@ -53,12 +55,12 @@ export function InboxPage() {
   )
 
   const loadPage = useCallback(
-    async (offset: number, append: boolean) => {
+    async (offset: number, append: boolean, limit = PAGE) => {
       setError('')
       try {
         const res = await api.messages({
           ...queryBase,
-          limit: String(PAGE),
+          limit: String(limit),
           offset: String(offset),
         })
         setTotal(res.total)
@@ -89,8 +91,38 @@ export function InboxPage() {
 
   const hasMore = messages.length < total
 
+  const filtered = Object.values(queryBase).some(Boolean)
+
+  /** Reloads what is loaded so far (not just page one), so the selection and scroll survive. */
+  const reloadShown = () => loadPage(0, false, Math.max(offsetRef.current, PAGE))
+
+  /** Runs a delete, reloads, then shows the error (a reload clears errors first). */
+  const runDelete = async (action: () => Promise<unknown>, failure: string) => {
+    let failed = false
+    await action().catch(() => {
+      failed = true
+    })
+    await reloadShown()
+    if (failed) setError(failure)
+  }
+
+  const clearShown = () => {
+    const what = filtered
+      ? `Delete the ${total} messages matching the current filter?`
+      : `Delete all ${total} messages? The inbox is shared: this clears it for everyone.`
+    if (window.confirm(what)) {
+      void runDelete(() => api.deleteMessages(queryBase), 'Could not delete messages')
+    }
+  }
+
+  const deleteMessage = (id: string) =>
+    void runDelete(() => api.deleteMessage(id), 'Could not delete the message')
+
+  const reloadShownRef = useRef(reloadShown)
+  reloadShownRef.current = reloadShown
+
   useEffect(() => {
-    if (!Object.values(queryBase).some(Boolean)) {
+    if (!filtered) {
       reloadRef.current = null
       return
     }
@@ -104,7 +136,7 @@ export function InboxPage() {
       }, 500)
     }
     return () => clearTimeout(pending)
-  }, [queryBase, loadPage])
+  }, [filtered, loadPage])
 
   const onLoadMore = useCallback(() => {
     if (loadingMoreRef.current || !hasMore) return
@@ -119,6 +151,7 @@ export function InboxPage() {
   useEffect(() => {
     let stop = () => {}
     let retry: ReturnType<typeof setTimeout> | undefined
+    let deletedReload: ReturnType<typeof setTimeout> | undefined
     let cancelled = false
     const connect = () => {
       stop = subscribeMessageEvents({
@@ -136,12 +169,15 @@ export function InboxPage() {
           setTotal((t) => t + 1)
           offsetRef.current += 1
         },
-        onCleared: () => {
+        // Someone deleted messages: reload (throttled, so a run of deletes is one reload).
+        // The ref holds the current filters; this handler outlives renders.
+        onDeleted: () => {
           setLive(true)
-          setMessages([])
-          setTotal(0)
-          setSelectedId(null)
-          offsetRef.current = 0
+          if (deletedReload !== undefined) return
+          deletedReload = setTimeout(() => {
+            deletedReload = undefined
+            void reloadShownRef.current()
+          }, 500)
         },
         // The server ends the stream when the access token expires (or restarts): refresh the
         // login and reconnect; only a rejected refresh sends the user back to the code screen.
@@ -166,6 +202,7 @@ export function InboxPage() {
     return () => {
       cancelled = true
       clearTimeout(retry)
+      clearTimeout(deletedReload)
       stop()
     }
   }, [navigate])
@@ -255,6 +292,17 @@ export function InboxPage() {
                 <span className="text-[11px] font-medium uppercase tracking-wider text-mute">
                   Messages
                 </span>
+                <button
+                  type="button"
+                  onClick={clearShown}
+                  // Not while the list is catching up with a filter change: the count would be stale.
+                  disabled={!total || loading || filters !== debounced}
+                  title={filtered ? 'Delete the messages matching the filter' : 'Delete every message'}
+                  className="mr-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-mute hover:bg-danger-soft hover:text-danger disabled:pointer-events-none disabled:opacity-40"
+                >
+                  <Trash2 size={13} strokeWidth={1.75} />
+                  {filtered ? 'Clear filtered' : 'Clear inbox'}
+                </button>
                 <span className="font-sans text-sm font-semibold tabular-nums text-ink">
                   {messages.length.toLocaleString()}
                   <span className="font-normal text-mute"> / {total.toLocaleString()}</span>
@@ -263,7 +311,7 @@ export function InboxPage() {
             </footer>
           </div>
         }
-        right={<MessagePane message={selected} />}
+        right={<MessagePane message={selected} onDelete={deleteMessage} />}
       />
     </div>
   )

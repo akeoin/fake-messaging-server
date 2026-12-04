@@ -67,20 +67,28 @@ export const api = {
     if (!res.ok) throw new Error(res.statusText)
     return res.text()
   },
-  messages: (params: Record<string, string | undefined>) => {
-    const q = new URLSearchParams()
-    Object.entries(params).forEach(([k, v]) => {
-      if (v) q.set(k, v)
-    })
-    const qs = q.toString()
-    return request<MessageListResponse>(`/messages${qs ? `?${qs}` : ''}`)
-  },
+  messages: (params: Record<string, string | undefined>) =>
+    request<MessageListResponse>(`/messages${query(params)}`),
+  /** Deletes what the filters match; no filter clears the whole inbox. */
+  deleteMessages: (params: Record<string, string | undefined>) =>
+    request<{ deleted: number }>(`/messages${query(params)}`, { method: 'DELETE' }),
+  deleteMessage: (id: string) =>
+    request<void>(`/messages/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+}
+
+function query(params: Record<string, string | undefined>) {
+  const q = new URLSearchParams()
+  Object.entries(params).forEach(([k, v]) => {
+    if (v) q.set(k, v)
+  })
+  const qs = q.toString()
+  return qs ? `?${qs}` : ''
 }
 
 /** Live push via SSE (cookies). Prefer this over polling. */
 export function subscribeMessageEvents(handlers: {
   onMessage?: (message: Message) => void
-  onCleared?: () => void
+  onDeleted?: () => void
   onError?: () => void
 }) {
   const es = new EventSource('/events/messages', { withCredentials: true })
@@ -93,8 +101,8 @@ export function subscribeMessageEvents(handlers: {
     }
   })
 
-  es.addEventListener('cleared', () => {
-    handlers.onCleared?.()
+  es.addEventListener('deleted', () => {
+    handlers.onDeleted?.()
   })
 
   es.onerror = () => {

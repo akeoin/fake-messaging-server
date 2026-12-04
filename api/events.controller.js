@@ -3,7 +3,7 @@
 const { bus } = require('../lib/events');
 const { info } = require('../lib/log');
 
-/** SSE stream — push message:created / messages:cleared to the inbox UI. */
+/** SSE stream — push message:created / messages:deleted to the inbox UI. */
 const streamMessages = (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -19,10 +19,10 @@ const streamMessages = (req, res) => {
   send('ready', { ok: true, at: new Date().toISOString() });
 
   const onCreated = (message) => send('message', message);
-  const onCleared = () => send('cleared', { ok: true });
+  const onDeleted = () => send('deleted', { ok: true });
 
   bus.on('message:created', onCreated);
-  bus.on('messages:cleared', onCleared);
+  bus.on('messages:deleted', onDeleted);
 
   const heartbeat = setInterval(() => {
     res.write(`: ping ${Date.now()}\n\n`);
@@ -39,7 +39,7 @@ const streamMessages = (req, res) => {
     clearInterval(heartbeat);
     clearTimeout(expiry);
     bus.off('message:created', onCreated);
-    bus.off('messages:cleared', onCleared);
+    bus.off('messages:deleted', onDeleted);
     info('sse', 'client disconnected');
   });
 };

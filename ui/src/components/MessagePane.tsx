@@ -1,4 +1,4 @@
-import { Download, Paperclip } from 'lucide-react'
+import { Download, Paperclip, Trash2 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { SenderAvatar } from './SenderAvatar'
 import { api, type AttachmentInfo, type Message } from '../lib/api'
@@ -36,7 +36,9 @@ const fullTime = (iso: string) =>
     second: '2-digit',
   })
 
-export function MessagePane({ message }: { message: Message | null }) {
+type Props = { message: Message | null; onDelete: (id: string) => void }
+
+export function MessagePane({ message, onDelete }: Props) {
   if (!message) {
     return (
       <div className="flex h-full items-center justify-center text-sm text-mute">
@@ -45,10 +47,10 @@ export function MessagePane({ message }: { message: Message | null }) {
     )
   }
   // key: reset tab + raw source when another message is selected
-  return <MessageView key={message.id} message={message} />
+  return <MessageView key={message.id} message={message} onDelete={onDelete} />
 }
 
-function MessageView({ message }: { message: Message }) {
+function MessageView({ message, onDelete }: Props & { message: Message }) {
   const tabs = (['html', 'text', 'raw'] as const).filter((t) =>
     t === 'html'
       ? Boolean(message.html)
@@ -81,6 +83,15 @@ function MessageView({ message }: { message: Message }) {
           <h2 className="min-w-0 flex-1 pt-1.5 text-lg font-semibold leading-snug tracking-tight text-ink">
             {message.subject || message.template || `${message.channel.toUpperCase()} message`}
           </h2>
+          <button
+            type="button"
+            onClick={() => onDelete(message.id)}
+            title="Delete this message"
+            aria-label="Delete this message"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-mute hover:bg-danger-soft hover:text-danger"
+          >
+            <Trash2 size={17} strokeWidth={1.75} />
+          </button>
         </div>
 
         <dl className="mt-4 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-sm">

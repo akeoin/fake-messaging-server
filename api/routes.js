@@ -7,7 +7,8 @@ const {
   getMessage,
   getRawMessage,
   getAttachment,
-  clearMessages,
+  deleteMessages,
+  deleteMessage,
   health,
 } = require('./messages.controller');
 const { login, refresh, logout, me } = require('./auth.controller');
@@ -30,6 +31,7 @@ router.get('/messages', requireAuth, listMessages);
 router.get('/messages/:id', requireAuth, getMessage);
 router.get('/messages/:id/raw', requireAuth, getRawMessage);
 router.get('/messages/:id/attachments/:index', requireAuth, getAttachment);
-router.delete('/messages', requireAuth, clearMessages);
+router.delete('/messages', requireAuth, deleteMessages);
+router.delete('/messages/:id', requireAuth, deleteMessage);
 
 module.exports = router;
