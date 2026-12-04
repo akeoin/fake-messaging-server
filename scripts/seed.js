@@ -27,14 +27,23 @@ const sharedLogin = {
   systemId: process.env.SMPP_SYSTEM_ID || 'test',
   password: process.env.SMPP_PASSWORD || 'test',
 };
-const environments = parseEnvironments(process.env.ENVIRONMENTS, sharedLogin.systemId);
+const sharedSmtp = process.env.SMTP_USERNAME
+  ? { username: process.env.SMTP_USERNAME, password: process.env.SMTP_PASSWORD || '' }
+  : null;
+const environments = parseEnvironments(process.env.ENVIRONMENTS, {
+  smppSystemId: sharedLogin.systemId,
+  smtpUsername: sharedSmtp?.username,
+});
+/** Mirrors the server: once any SMTP login is configured, mail needs one. */
+const smtpLoginRequired = Boolean(sharedSmtp) || environments.some((env) => env.smtp);
 
 /** Minimal SMTP client: one command per server reply. */
-const sendEmail = (from, to, subject, text, { html = false, cc = null, contentType = null } = {}) =>
+const sendEmail = (from, to, subject, text, { html = false, cc = null, contentType = null, login = null } = {}) =>
   new Promise((resolve, reject) => {
     const address = (from.match(/<([^>]+)>/) || [null, from])[1];
     const commands = [
       'EHLO seed',
+      ...(login ? [`AUTH PLAIN ${Buffer.from(`\0${login.username}\0${login.password}`).toString('base64')}`] : []),
       `MAIL FROM:<${address}>`,
       `RCPT TO:<${to}>`,
       ...(cc ? [`RCPT TO:<${cc}>`] : []),
@@ -156,17 +165,20 @@ const main = async () => {
 
   for (const env of environments) {
     console.log(`${env.name}:`);
-    if (env.email) {
+    const login = env.smtp || sharedSmtp;
+    if (env.email && smtpLoginRequired && !login) {
+      console.log('  - emails skipped: SMTP needs a login and this environment has none');
+    } else if (env.email) {
       await run(`email from ${env.email}`, () =>
         sendEmail(`"Wakandi ${env.name}" <${env.email}>`, 'member@example.com',
-          `[${env.name}] Your login code`, `Your one-time code is 482913. It expires in 5 minutes.`));
+          `[${env.name}] Your login code`, `Your one-time code is 482913. It expires in 5 minutes.`, { login }));
       await run(`email from ${env.email}`, () =>
         sendEmail(`"Wakandi ${env.name}" <${env.email}>`, 'treasurer@example.com',
-          `[${env.name}] Monthly statement ready`, 'Your SACCO statement for November is ready to download.'));
+          `[${env.name}] Monthly statement ready`, 'Your SACCO statement for November is ready to download.', { login }));
       await run(`HTML email from ${env.email}`, () =>
         sendEmail(`"Wakandi ${env.name}" <${env.email}>`, 'admin@example.com',
           `[${env.name}] Credit Product Policy has been approved`, approvalHtml(env.name),
-          { html: true, cc: 'audit@example.com' }));
+          { html: true, cc: 'audit@example.com', login }));
     }
     if (env.smpp) {
       await run(`SMS over SMPP login "${env.smpp.systemId}" (sender WAKANDI)`, () =>
@@ -180,16 +192,18 @@ const main = async () => {
   }
 
   console.log('not in any environment:');
-  await run('email from alerts@partner.example.com', () =>
+  const otherEmails = !smtpLoginRequired || sharedSmtp;
+  if (!otherEmails) console.log('  - emails skipped: SMTP needs a login; set SMTP_USERNAME / SMTP_PASSWORD');
+  if (otherEmails) await run('email from alerts@partner.example.com', () =>
     sendEmail('"Partner Alerts" <alerts@partner.example.com>', 'ops@example.com',
-      'Settlement file delivered', 'The daily settlement file was delivered at 06:00.'));
-  await run('email with attachments from reports@partner.example.com', () =>
+      'Settlement file delivered', 'The daily settlement file was delivered at 06:00.', { login: sharedSmtp }));
+  if (otherEmails) await run('email with attachments from reports@partner.example.com', () =>
     sendEmail('"Partner Reports" <reports@partner.example.com>', 'finance@example.com',
       'November reports (3 attachments)', attachmentsMime(),
-      { contentType: `multipart/mixed; boundary="${BOUNDARY}"` }));
-  await run('email from noreply@staging.example.com', () =>
+      { contentType: `multipart/mixed; boundary="${BOUNDARY}"`, login: sharedSmtp }));
+  if (otherEmails) await run('email from noreply@staging.example.com', () =>
     sendEmail('noreply@staging.example.com', 'qa@example.com',
-      'Password reset', 'Use this link to reset your password: https://staging.example.com/reset'));
+      'Password reset', 'Use this link to reset your password: https://staging.example.com/reset', { login: sharedSmtp }));
   await run(`SMS over shared login "${sharedLogin.systemId}" (sender INFOSMS)`, () =>
     sendSms(sharedLogin, 'INFOSMS', '+254700000003', 'Reminder: your meeting starts at 10:00.'));
   await run('WhatsApp from +19990000000', () =>

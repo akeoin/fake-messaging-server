@@ -9,10 +9,22 @@ const { info, warn, mask } = require('../lib/log');
 /** Larger emails are refused (552) so one sender can't exhaust memory. */
 const MAX_EMAIL_BYTES = 25 * 1024 * 1024;
 
+/** The environment-or-shared login that matches, or null. */
+const validLogin = (username, password) =>
+  (config.smtpUsername && username === config.smtpUsername && password === config.smtpPassword) ||
+  config.environments.some(
+    (env) => env.smtp?.username === username && env.smtp.password === password,
+  );
+
+/** With any SMTP login configured, unauthenticated mail is refused; otherwise SMTP stays open. */
+const loginRequired = Boolean(config.smtpUsername) || config.environments.some((env) => env.smtp);
+
 const startSmtp = () => {
   const server = new SMTPServer({
     // Nodemailer in local/test often has no real auth; accept plain + no auth.
-    authOptional: true,
+    authOptional: !loginRequired,
+    // No TLS here (STARTTLS is off), so AUTH has to be allowed over the plain connection.
+    allowInsecureAuth: true,
     disabledCommands: ['STARTTLS'],
     logger: false,
     banner: 'fake-messaging SMTP',
@@ -28,8 +40,15 @@ const startSmtp = () => {
     },
 
     onAuth(auth, session, callback) {
-      // Accept any username/password for local testing.
-      callback(null, { user: auth.username || 'anonymous' });
+      if (!loginRequired) {
+        // No SMTP logins configured: accept anything (local testing).
+        return callback(null, { user: auth.username || 'anonymous' });
+      }
+      if (!validLogin(auth.username, auth.password)) {
+        warn('smtp', 'auth rejected', { username: auth.username });
+        return callback(new Error('Invalid username or password'));
+      }
+      return callback(null, { user: auth.username });
     },
 
     onMailFrom(address, session, callback) {
@@ -104,6 +123,8 @@ const startSmtp = () => {
               messageId,
               meta: {
                 transport: 'smtp',
+                // Set only when the login was checked: it identifies the environment.
+                smtpUser: loginRequired ? session.user : null,
                 cc: parsed.cc?.text || null,
                 attachments: attachments.map(({ content, ...file }) => file),
               },
@@ -133,7 +154,7 @@ const startSmtp = () => {
   });
 
   server.listen(config.smtpPort, () => {
-    info('smtp', `listening on :${config.smtpPort}`);
+    info('smtp', `listening on :${config.smtpPort}`, { login: loginRequired ? 'required' : 'open' });
   });
 
   return server;

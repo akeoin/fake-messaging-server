@@ -13,9 +13,9 @@ const [dev1, dev2] = parseEnvironments(
       whatsapp: '+10000000001',
       smpp: { systemId: 'dev1', password: 'secret1' },
     },
-    { name: 'dev2', email: 'noreply@dev2.example.com' },
+    { name: 'dev2', email: 'noreply@dev2.example.com', smtp: { username: 'dev2', password: 'mailpw2' } },
   ]),
-  'test',
+  { smppSystemId: 'test', smtpUsername: 'shared' },
 );
 
 test('parses the ENVIRONMENTS JSON and rejects bad config', () => {
@@ -24,8 +24,16 @@ test('parses the ENVIRONMENTS JSON and rejects bad config', () => {
     email: 'noreply@dev1.example.com',
     whatsapp: '10000000001',
     smpp: { systemId: 'dev1', password: 'secret1' },
+    smtp: null,
   });
   assert.strictEqual(dev2.smpp, null);
+  assert.deepStrictEqual(dev2.smtp, { username: 'dev2', password: 'mailpw2' });
+  assert.throws(() => parseEnvironments(json([{ name: 'a', smtp: { username: 'a' } }])), /needs "username" and "password"/);
+  assert.throws(
+    () => parseEnvironments(json([{ name: 'a', smtp: { username: 'x', password: 'p' } }, { name: 'b', smtp: { username: 'x', password: 'q' } }])),
+    /SMTP username "x" is already in use/,
+  );
+  assert.throws(() => parseEnvironments(json([{ name: 'a', smtp: { username: 'shared', password: 'p' } }]), { smtpUsername: 'shared' }), /already in use/);
   assert.deepStrictEqual(parseEnvironments(''), []);
   assert.throws(() => parseEnvironments('{nope'), /valid JSON/);
   assert.throws(() => parseEnvironments('[]'), /must look like/);
@@ -37,7 +45,7 @@ test('parses the ENVIRONMENTS JSON and rejects bad config', () => {
     () => parseEnvironments(json([{ name: 'a', smpp: { systemId: 'x', password: 'p' } }, { name: 'b', smpp: { systemId: 'x', password: 'q' } }])),
     /already in use/,
   );
-  assert.throws(() => parseEnvironments(json([{ name: 'a', smpp: { systemId: 'test', password: 'p' } }]), 'test'), /already in use/);
+  assert.throws(() => parseEnvironments(json([{ name: 'a', smpp: { systemId: 'test', password: 'p' } }]), { smppSystemId: 'test' }), /already in use/);
 });
 
 test('email and WhatsApp match the exact sender', () => {
@@ -70,4 +78,13 @@ test('other-sender filter only shows messages that belong to no environment', ()
   assert.ok(!unassigned({ channel: 'email', from: 'noreply@dev1.example.com' }, 'noreply@dev1.example.com'));
   assert.ok(unassigned({ channel: 'sms', from: 'WAKANDI', meta: { systemId: 'test' } }, 'wakandi'));
   assert.ok(!unassigned({ channel: 'sms', from: 'WAKANDI', meta: { systemId: 'dev1' } }, 'wakandi'));
+});
+
+test('email: an environment with an SMTP login is matched by login, not by From', () => {
+  const mail = (from, smtpUser) => ({ channel: 'email', from, meta: { smtpUser } });
+  assert.ok(isFromEnvironment(mail('anyone@else.example.com', 'dev2'), dev2));
+  assert.ok(!isFromEnvironment(mail('noreply@dev2.example.com', 'shared'), dev2), 'a forged From is not enough');
+  assert.ok(!isFromEnvironment(mail('noreply@dev2.example.com', null), dev2));
+  // dev1 has no SMTP login: still matched by its sender address.
+  assert.ok(isFromEnvironment(mail('noreply@dev1.example.com', 'shared'), dev1));
 });

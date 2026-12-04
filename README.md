@@ -22,7 +22,7 @@ One process (or one Docker image) opens all of these:
 | Port | Service | Notes |
 |------|---------|--------|
 | `2775` | **SMPP** | SMS |
-| `2525` | **SMTP** | Email (auth optional, no STARTTLS, max 25 MB per email) |
+| `2525` | **SMTP** | Email (no STARTTLS, max 25 MB per email; login required once SMTP logins are configured) |
 | `9090` | **HTTP** | Inbox UI · REST API · WhatsApp catcher · SSE |
 
 Local UI hot-reload uses Vite on `5173` (proxies API → `9090`). In Docker, the UI is served from `9090`.
@@ -245,6 +245,7 @@ See [`.env.example`](.env.example). **Required:** `JWT_SECRET`, `LOGIN_SECRET`.
 | `SMPP_PORT` | `2775` | SMS |
 | `SMPP_SYSTEM_ID` | `test` | SMPP bind |
 | `SMPP_PASSWORD` | `test` | SMPP bind |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | — | Shared SMTP login (set both). With this or any environment `smtp` login set, SMTP rejects mail sent without a valid login |
 | `MAX_MESSAGES` | `2000` | In-memory ring buffer |
 | `SERVE_UI` | `true` | Serve `ui/dist` from Express |
 | `PUBLIC_URL` | — | Public HTTPS origin |
@@ -263,7 +264,7 @@ See [`.env.example`](.env.example). **Required:** `JWT_SECRET`, `LOGIN_SECRET`.
 Set `ENVIRONMENTS` to one line of JSON describing each dev environment:
 
 ```env
-ENVIRONMENTS={"environments":[{"name":"dev1","email":"noreply@dev1.example.com","whatsapp":"+10000000001","smpp":{"systemId":"dev1","password":"secret1"}},{"name":"dev2","email":"noreply@dev2.example.com","smpp":{"systemId":"dev2","password":"secret2"}}]}
+ENVIRONMENTS={"environments":[{"name":"dev1","email":"noreply@dev1.example.com","whatsapp":"+10000000001","smpp":{"systemId":"dev1","password":"secret1"},"smtp":{"username":"dev1","password":"mail-secret1"}},{"name":"dev2","email":"noreply@dev2.example.com","smpp":{"systemId":"dev2","password":"secret2"}}]}
 ```
 
 The inbox then shows an environment dropdown beside the search box. A message belongs to an
@@ -271,7 +272,7 @@ environment when:
 
 | Channel | Matched by |
 |---------|------------|
-| Email | Sender address is **exactly** `email` (case-insensitive) |
+| Email | Its own SMTP login (`smtp.username`) if it has one; otherwise sender address is **exactly** `email` (case-insensitive) |
 | SMS | It arrived over that environment's own SMPP login (`smpp.systemId`) |
 | WhatsApp | Sender is `whatsapp`, compared by digits (`+254 700…` matches `254700…`) |
 
@@ -282,10 +283,18 @@ at Tingg with its own `systemId` / `password` (SMPP limits: ≤ 15 and ≤ 8 cha
 
 Any field can be left out if the environment doesn't use that channel.
 
-Only the SMS label is authenticated (it needs the SMPP password). Email and WhatsApp labels
-trust the sender, which anyone who can reach the SMTP port or `/whatsapp/send` can set, so
-don't treat "dev1" on an email as proof it came from dev1. Invalid JSON, duplicate
-names or a reused `systemId` stop the server at startup with an error naming the problem.
+Labels backed by a login are authenticated: SMS (SMPP login) and email from environments with
+an `smtp` login. The others trust the sender, which anyone who can reach the SMTP port or
+`/whatsapp/send` can set, so give every environment an `smtp` login if email labels matter.
+
+SMTP logins: once `SMTP_USERNAME` or any environment `smtp` login is set, Tingg refuses mail
+sent without a valid login (535), so point every client at one. Each environment's login must
+match the username/password in that environment's message-service SMTP credentials. Like SMPP,
+SMTP here has no TLS: logins cross the network in plain text, so keep these ports on a private
+network.
+
+Invalid JSON, duplicate names or a reused `systemId` / SMTP `username` stop the server at
+startup with an error naming the problem.
 
 ---
 

@@ -66,6 +66,7 @@ function MessageView({ message }: { message: Message }) {
 
   const cc = typeof message.meta?.cc === 'string' ? message.meta.cc : null
   const smppLogin = typeof message.meta?.systemId === 'string' ? message.meta.systemId : null
+  const smtpLogin = typeof message.meta?.smtpUser === 'string' ? message.meta.smtpUser : null
   const attachments = Array.isArray(message.meta?.attachments)
     ? (message.meta.attachments as AttachmentInfo[])
     : []
@@ -88,6 +89,7 @@ function MessageView({ message }: { message: Message }) {
           {cc ? <Field label="Cc">{cc}</Field> : null}
           <Field label="Received">{fullTime(message.receivedAt)}</Field>
           {smppLogin ? <Field label="SMPP login">{smppLogin}</Field> : null}
+          {smtpLogin ? <Field label="SMTP login">{smtpLogin}</Field> : null}
           {message.template ? <Field label="Template">{message.template}</Field> : null}
         </dl>
 
