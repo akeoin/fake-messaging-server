@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { FilterBar, SearchBar } from '../components/FilterBar'
 import { MessageList } from '../components/MessageList'
 import { MessagePane } from '../components/MessagePane'
+import { SmppRealismMenu } from '../components/SmppRealismMenu'
 import { SplitPane } from '../components/SplitPane'
 import { ThemeToggle } from '../components/ThemeToggle'
 import { TinggMark } from '../components/TinggMark'
@@ -251,6 +252,7 @@ export function InboxPage() {
               {live ? 'Live' : 'Offline'}
             </span>
           </span>
+          <SmppRealismMenu />
           <ThemeToggle />
           <button
             type="button"

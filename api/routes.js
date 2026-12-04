@@ -13,6 +13,7 @@ const {
 } = require('./messages.controller');
 const { login, refresh, logout, me } = require('./auth.controller');
 const { streamMessages } = require('./events.controller');
+const { getSmppSettings, putSmppSettings } = require('./settings.controller');
 const { requireAuth } = require('./auth.middleware');
 
 const router = Router();
@@ -33,5 +34,8 @@ router.get('/messages/:id/raw', requireAuth, getRawMessage);
 router.get('/messages/:id/attachments/:index', requireAuth, getAttachment);
 router.delete('/messages', requireAuth, deleteMessages);
 router.delete('/messages/:id', requireAuth, deleteMessage);
+
+router.get('/settings/smpp', requireAuth, getSmppSettings);
+router.put('/settings/smpp', requireAuth, putSmppSettings);
 
 module.exports = router;

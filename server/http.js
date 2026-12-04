@@ -21,6 +21,7 @@ const startHttp = (app) => {
       if (req.method !== 'GET' && req.method !== 'HEAD') return next();
       if (req.path.startsWith('/auth') || req.path.startsWith('/messages') ||
           req.path.startsWith('/events') || req.path.startsWith('/whatsapp') ||
+          req.path.startsWith('/settings') ||
           req.path === '/health') {
         return next();
       }

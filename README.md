@@ -173,6 +173,8 @@ shorter than 32 characters.
 | `GET` | `/messages/:id/attachments/:index` | Access | Download one attachment (`meta.attachments[index]`) |
 | `DELETE` | `/messages` | Access | Delete what the `GET /messages` filters match (`?env=dev1` clears dev1); no filter clears the inbox. Returns `{ deleted }` |
 | `DELETE` | `/messages/:id` | Access | Delete one message |
+| `GET` | `/settings/smpp` | Access | SMPP realism settings |
+| `PUT` | `/settings/smpp` | Access | Change them, for every client until restart |
 | `GET` | `/events/messages` | Access | SSE live push |
 | `POST` | `/whatsapp/send` | — | WhatsApp catcher |
 
@@ -216,6 +218,30 @@ of bodies, raw sources and attachments. Past either limit the oldest messages ar
 | Port | `2775` |
 | `system_id` | `SMPP_SYSTEM_ID` (default `test`) |
 | Password | `SMPP_PASSWORD` (default `test`) |
+
+Long SMS sent as concatenated parts (UDH) are joined into one inbox message, as a phone shows
+them; parts still missing after 60 s are stored as they are, marked incomplete. Text in the
+`message_payload` TLV is accepted too.
+
+#### Realism mode
+
+By default Tingg accepts any `submit_sm` with a recipient and text. Turn on **SMPP realism** in
+the inbox header (the gauge icon) and it answers like a real SMSC, so client bugs show up in dev
+instead of production. The setting is for the whole server, so every client of this instance
+gets it, and it lives in memory: a restart turns it off. API: `GET` / `PUT /settings/smpp`
+(`{ "enabled": true, "maxTps": 30, "undeliverable": ["254700000001"] }`).
+
+| Check | Answer |
+|-------|--------|
+| Recipient not 6–15 digits (optional `+`) | `ESME_RINVDSTADR` |
+| Sender ID: TON 5 over 11 characters, or other TON not a number | `ESME_RINVSRCADR` |
+| Over one SMS: 160 GSM 7-bit characters (`€^{}[]~\|` count twice) or 140 bytes otherwise (70 UCS-2 characters), UDH included | `ESME_RINVMSGLEN` |
+| More than the TPS limit (0 = none) in one second per login, rejected submits included | `ESME_RTHROTTLED` |
+
+It also sends **delivery receipts** (`deliver_sm`, standard `id:… stat:DELIVRD err:000` text,
+`receipted_message_id`) 1 s later, but only when `registered_delivery` asks for one, and only to a
+session of the same login bound as transceiver or receiver; with none bound the receipt is dropped.
+Numbers listed as undeliverable get `stat:UNDELIV err:001` instead.
 
 ### Email (SMTP)
 
