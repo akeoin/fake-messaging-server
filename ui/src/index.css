@@ -23,6 +23,7 @@
   --glow-a: rgba(139, 92, 246, 0.22);
   --glow-b: rgba(20, 184, 166, 0.16);
   --header: #ffffff;
+  --selected: #eef0f3;
   --shadow: 0 1px 2px rgba(17, 24, 39, 0.04), 0 8px 24px rgba(17, 24, 39, 0.06);
 }
 
@@ -42,6 +43,7 @@
   --glow-a: rgba(139, 92, 246, 0.28);
   --glow-b: rgba(20, 184, 166, 0.14);
   --header: #0f1629;
+  --selected: #1c2433;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.35);
 }
 
@@ -118,13 +120,13 @@ body {
 
 .field-input:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  border-color: var(--mute);
   outline: none;
 }
 
 .row-selected {
-  background: var(--accent-soft);
-  box-shadow: inset 3px 0 0 var(--accent);
+  background: var(--selected);
+  box-shadow: inset 2px 0 0 var(--ink);
 }
 
 @media (prefers-reduced-motion: reduce) {

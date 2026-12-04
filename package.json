@@ -17,10 +17,13 @@
     "dev": "node --watch app.js",
     "dev:ui": "npm run dev --prefix ui",
     "build:ui": "npm run build --prefix ui",
-    "qr": "node scripts/print-qr.js"
+    "qr": "node scripts/print-qr.js",
+    "qr:post": "node scripts/print-qr.js --post",
+    "test": "node --test",
+    "seed": "node scripts/seed.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=20.12"
   },
   "dependencies": {
     "cookie-parser": "^1.4.7",

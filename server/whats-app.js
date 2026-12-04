@@ -5,17 +5,23 @@
  * Left open so external tools can push without browser cookies.
  */
 
+const crypto = require('crypto');
+const config = require('../lib/config');
 const store = require('../lib/store');
 const { info, warn, mask } = require('../lib/log');
 
 const asString = (value) => String(value ?? '').trim();
+
+/** One request must not be able to flood (and so evict) the whole inbox. */
+const MAX_RECIPIENTS = 50;
 
 const validateSend = (body) => {
   if (!body || typeof body !== 'object') {
     return { ok: false, error: 'JSON body required' };
   }
 
-  const rawTo = body.to ?? body.recipient ?? body.phone;
+  // contactNumbers / senderNumber: Brevo's shape, as message-service's Brevo provider sends it.
+  const rawTo = body.to ?? body.recipient ?? body.phone ?? body.contactNumbers;
   const toList = Array.isArray(rawTo)
     ? rawTo.map(asString).filter(Boolean)
     : rawTo
@@ -25,8 +31,11 @@ const validateSend = (body) => {
   if (!toList.length) {
     return { ok: false, error: 'to is required (string or string[])' };
   }
+  if (toList.length > MAX_RECIPIENTS) {
+    return { ok: false, error: `at most ${MAX_RECIPIENTS} recipients per request` };
+  }
 
-  const from = asString(body.from ?? body.sender ?? '');
+  const from = asString(body.from ?? body.sender ?? body.senderNumber ?? '');
   const text = asString(body.body ?? body.text ?? body.message ?? '');
   const template = asString(body.template ?? body.templateName ?? body.templateId ?? '');
   const params =
@@ -64,7 +73,8 @@ const acceptWhatsApp = (req, res) => {
       body: text || null,
       template: template || null,
       params: params || null,
-      meta: meta || null,
+      // Caller's meta kept apart: it must not spoof server-set fields (systemId, cc, attachments).
+      meta: { transport: 'http', ...(meta ? { client: meta } : {}) },
       messageId,
     });
     messageIds.push(messageId);
@@ -85,8 +95,23 @@ const acceptWhatsApp = (req, res) => {
   });
 };
 
+const sha256 = (value) => crypto.createHash('sha256').update(String(value)).digest();
+
+/**
+ * With WHATSAPP_API_KEY set, the catcher needs it as `api-key` (what message-service's Brevo
+ * provider sends) or `Authorization: Bearer`. Mounted before body parsing in app.js, so
+ * unauthenticated requests are refused before any JSON is read.
+ */
+const requireWhatsAppKey = (req, res, next) => {
+  if (!config.whatsappApiKey) return next();
+  const bearer = String(req.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const given = req.get('api-key') || bearer;
+  if (given && crypto.timingSafeEqual(sha256(given), sha256(config.whatsappApiKey))) return next();
+  return res.status(401).json({ error: 'invalid or missing api-key' });
+};
+
 const mountWhatsAppRoutes = (app) => {
   app.post(['/whatsapp/send', '/whatsapp', '/v1/whatsapp/send'], acceptWhatsApp);
 };
 
-module.exports = { mountWhatsAppRoutes, acceptWhatsApp };
+module.exports = { mountWhatsAppRoutes, acceptWhatsApp, requireWhatsAppKey };

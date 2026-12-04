@@ -14,9 +14,19 @@ services:
     container_name: tingg
     restart: unless-stopped
     ports:
-      - "${HTTP_PORT:-9090}:9090"   # UI + API + WhatsApp + SSE
+      # Localhost only: reach the UI through Traefik. Exposing it directly lets clients forge
+      # X-Forwarded-For and dodge the per-IP login limit.
+      - "127.0.0.1:${HTTP_PORT:-9090}:9090"   # UI + API + WhatsApp + SSE
       - "${SMTP_PORT:-2525}:2525"   # SMTP (email catcher)
       - "${SMPP_PORT:-2775}:2775"   # SMPP (SMS catcher)
+    # Nothing is written to disk (the inbox is in memory, logs go to stdout).
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     env_file:
       - .env
     environment:
