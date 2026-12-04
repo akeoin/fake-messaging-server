@@ -176,7 +176,7 @@ The catchers are guarded too, so one client can't take Tingg down or guess its p
 
 | Catcher | Guard |
 |---------|-------|
-| SMTP | 50 open connections per IP (100 total); after 10 failed logins an IP is refused for 15 min, including on connections already open |
+| SMTP | no connection cap (bulk sends open one per recipient); a connection that hasn't logged in within 10 s is closed; after 10 failed logins an IP is refused for 15 min, including on connections already open |
 | SMPP | 10 open connections per IP (200 total); a connection that doesn't bind in 10 s is closed; after 10 failed binds an IP is refused for 15 min |
 | WhatsApp | needs `WHATSAPP_API_KEY` (`api-key` header or `Authorization: Bearer`); 3000 requests/min per IP, wrong keys included |
 

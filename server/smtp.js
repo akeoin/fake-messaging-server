@@ -5,12 +5,12 @@ const { simpleParser } = require('mailparser');
 const config = require('../lib/config');
 const store = require('../lib/store');
 const { info, warn, mask } = require('../lib/log');
-const { createConnectionLimiter, createFailureLimiter } = require('../lib/limits');
+const { createFailureLimiter } = require('../lib/limits');
 
-// One client must not hold every slot (421 for everyone else) or guess passwords forever.
-// 50 per IP: message-service opens a connection per recipient during bulk sends.
-const MAX_CLIENTS = 100;
-const connections = createConnectionLimiter({ perIp: 50, total: MAX_CLIENTS });
+// No connection cap: message-service opens a connection per recipient during bulk sends.
+// Instead, a connection that hasn't logged in within LOGIN_DEADLINE_MS is closed, so a
+// client without a password can't hold connections open, and password guessing is locked out.
+const LOGIN_DEADLINE_MS = 10_000;
 const failedLogins = createFailureLimiter({ max: 10, windowMs: 15 * 60_000 });
 
 const refuse = (message) => Object.assign(new Error(message), { responseCode: 421 });
@@ -38,24 +38,23 @@ const startSmtp = () => {
     logger: false,
     banner: 'fake-messaging SMTP',
     size: MAX_EMAIL_BYTES,
-    // Each connection may buffer up to MAX_EMAIL_BYTES: cap concurrent senders.
-    maxClients: MAX_CLIENTS,
     // Idle connections are dropped quickly so they can't be used to hold slots.
     socketTimeout: 30_000,
 
     onConnect(session, callback) {
       const ip = session.remoteAddress;
       if (failedLogins.blocked(ip)) return callback(refuse('Too many failed logins, try later'));
-      if (!connections.tryOpen(ip)) return callback(refuse('Too many connections from your address'));
-      session.tinggCounted = true;
+      if (loginRequired) {
+        setTimeout(() => {
+          for (const connection of server.connections) {
+            if (connection.session.id === session.id && !connection.session.user) connection.close();
+          }
+        }, LOGIN_DEADLINE_MS).unref();
+      }
       info('smtp', 'client connected', {
         remote: session.remoteAddress,
       });
       callback();
-    },
-
-    onClose(session) {
-      if (session.tinggCounted) connections.close(session.remoteAddress);
     },
 
     onAuth(auth, session, callback) {
